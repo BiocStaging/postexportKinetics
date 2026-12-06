@@ -59,7 +59,8 @@ test_that("the documented workflow runs on the example data", {
         time_unit = "min")
     res <- test_postexport_conversion(
         x, t_star = 332,
-        control = postexport_control(B = 19, seed = c(alt_3 = 1, null_1 = 2)))
+        control = postexport_control(B = 19),
+        BPPARAM = BiocParallel::SerialParam(RNGseed = 1L))
     expect_identical(res$summary$status, c("ok", "ok"))
     adj <- adjust_postexport_pvalues(res)
     rk <- rank_postexport_candidates(adj)

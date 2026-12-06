@@ -17,7 +17,7 @@ as_public_data <- function(d, event = "ev") {
 
 public_control <- function(a) {
     postexport_control(
-        B = a$B_n, seed = a$seed, lambda_time = a$lambda_time,
+        B = a$B_n, lambda_time = a$lambda_time,
         lambda_diag = a$lambda_diag, rel_floor = a$rel_floor,
         max_failure_rate = a$max_failure_rate, scaling_A = a$scaling_A,
         truncate_nonnegative_boot = a$truncate_nonnegative_boot
@@ -35,6 +35,8 @@ run_public_test <- function(case) {
     a <- case$input$args
     x <- as_public_data(a$tsampled_data)
     if (!is.null(case$input$pre_seed)) set.seed(case$input$pre_seed)
+    # The frozen orchestrator called set.seed(seed); the caller does it now.
+    if (!is.null(a$seed)) set.seed(a$seed)
     quiet_tstar(test_postexport_conversion(x, t_star = a$t_star,
                                            control = public_control(a)))
 }
@@ -148,43 +150,35 @@ test_that("real mESC events reproduce the published values", {
     }
 })
 
-test_that("several events are processed sequentially and equal single runs", {
+test_that("several events are processed with BiocParallel", {
     a1 <- fx$cases[["orchestrator/alt_shutoff_gauss/default"]]$input$args
     a2 <- fx$cases[["orchestrator/null_shutoff_gauss/default"]]$input$args
     tab <- rbind(cbind(event = "alt", a1$tsampled_data),
                  cbind(event = "null", a2$tsampled_data))
     x <- postexport_data(tab, time_unit = "min")
-    ctl <- postexport_control(B = 99, seed = c(alt = 20260924L,
-                                               null = 20260924L))
-    set_res <- test_postexport_conversion(x, t_star = 300, control = ctl)
+    ctl <- postexport_control(B = 99)
+    bp <- BiocParallel::SerialParam(RNGseed = 20260924L)
+    set_res <- test_postexport_conversion(x, t_star = 300, control = ctl,
+                                          BPPARAM = bp)
     expect_s3_class(set_res, "postexport_test_set")
     expect_identical(set_res$summary$event, c("alt", "null"))
-    single <- test_postexport_conversion(
-        x, t_star = 300, events = "alt",
-        control = postexport_control(B = 99, seed = 20260924L))
-    expect_identical(set_res$results$alt$raw, single$raw)
+    again <- test_postexport_conversion(x, t_star = 300, control = ctl,
+                                        BPPARAM = bp)
+    expect_identical(set_res$results$alt$raw, again$results$alt$raw)
+    single <- test_postexport_conversion(x, t_star = 300, events = "alt",
+                                         control = ctl)
+    expect_identical(set_res$results$alt$fit, single$fit)
     expect_identical(set_res$summary$p_value,
                      c(set_res$results$alt$inference$p_value,
                        set_res$results$null$inference$p_value))
-    expect_error(
-        test_postexport_conversion(x, t_star = 300,
-                                   control = postexport_control(B = 9,
-                                                                seed = 1)),
-        "same bootstrap random-number stream")
-    expect_error(
-        test_postexport_conversion(
-            x, t_star = 300,
-            control = postexport_control(B = 9, seed = c(alt = 1L))),
-        "No seed supplied")
-    fits <- fit_postexport_model(x, t_star = 300)
+    fits <- fit_postexport_model(x, t_star = 300, BPPARAM = bp)
     expect_s3_class(fits, "postexport_fit_set")
     expect_false("p_value" %in% names(fits$summary))
 })
 
-test_that("seed = NULL uses the global random-number state as frozen", {
+test_that("the global random-number state is used as frozen", {
     case <- fx$cases[["orchestrator/alt_shutoff_gauss/seed=NULL/pre_seed=7"]]
     res <- run_public_test(case)
-    expect_null(res$rng$seed)
     expect_false(is.null(res$rng$random_seed_before))
     if (same_platform) {
         expect_identical(res$raw$p.value, case$output$value$p.value)

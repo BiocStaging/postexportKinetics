@@ -21,7 +21,8 @@ two_event_set <- function() {
     x <- postexport_data(tab, time_unit = "min")
     test_postexport_conversion(
         x, t_star = 300,
-        control = postexport_control(B = 49, seed = c(alt = 1L, null = 2L)))
+        control = postexport_control(B = 49),
+        BPPARAM = BiocParallel::SerialParam(RNGseed = 1L))
 }
 
 check_plot <- function(obj, ...) {
@@ -84,11 +85,11 @@ test_that("set plots are descriptive and require q where needed", {
 test_that("simulation plots mark onset and t_star without smoothing", {
     p <- c(R = 100, tau = 0.03, tau_s = 0.015, sigma_c = 0.1, sigma_n = 0.1,
            alpha = 0.2, alpha_s = 0.08)
+    set.seed(1)
     sim <- simulate_postexport_kinetics(
         p, times = c(90, 100, 120, 160), onset_time = 20, t_star = 100,
         regime = "SHUTOFF", time_unit = "min", n_replicates = 2,
-        param_cv = 0.05, noise = list(platform = "gaussian", level = "low"),
-        seed = 1)
+        param_cv = 0.05, noise = list(platform = "gaussian", level = "low"))
     g <- check_plot(sim)
     geoms <- vapply(g$layers, function(l) class(l$geom)[1], "")
     vl <- g$layers[[which(geoms == "GeomVline")]]$data

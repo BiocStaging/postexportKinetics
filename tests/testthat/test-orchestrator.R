@@ -14,7 +14,12 @@ fx <- read_fixture("fx_orchestrator")
 
 run_orchestrator <- function(case) {
   if (!is.null(case$input$pre_seed)) set.seed(case$input$pre_seed)
-  capture(do.call(test_sigma_nested, case$input$args))
+  args <- case$input$args
+  # The frozen orchestrator called set.seed(seed) first; since 0.99.1 the
+  # caller does it.
+  if (!is.null(args$seed)) set.seed(args$seed)
+  args$seed <- NULL
+  capture(do.call(test_sigma_nested, args))
 }
 
 exact_fields <- c("status", "p.value", "n.bootstrap.valid",

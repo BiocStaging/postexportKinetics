@@ -3,9 +3,8 @@ title: "Kinetic model comparison for post-export RNA conversion"
 author: "Luca Faretra, Francesco Napolitano, Massimo Pancione, Luigi Cerulo"
 date: "`r format(Sys.Date(), '%Y-%m-%d')`"
 output:
-  rmarkdown::html_vignette:
+  BiocStyle::html_document:
     toc: true
-    mathjax: null
 vignette: >
   %\VignetteIndexEntry{Kinetic model comparison for post-export RNA conversion}
   %\VignetteEngine{knitr::rmarkdown}
@@ -19,21 +18,71 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
 
 # Introduction
 
-`postexportKinetics` fits a compartment-resolved kinetic model to time
-courses of nuclear and cytoplasmic, unprocessed and processed RNA. It asks
-whether an additional post-export conversion component improves the fit to
-the data beyond what the model explains without it.
+## The biological question
 
-The package implements the method of the accompanying manuscript. Its
-numerical core is ported verbatim from the frozen manuscript implementation
-(tag `manuscript-revision-v1.0`) and is regression-tested against it.
+Most introns are removed co-transcriptionally in the nucleus, and
+intron-containing transcripts are usually retained there until they are
+spliced or degraded. Some transcripts, however, reach the cytoplasm with a
+retained intron, and a few are known to be processed there: the best
+characterised case is the unconventional cytoplasmic splicing of *XBP1*
+mRNA by IRE1 during the unfolded protein response. Whether, and for which
+transcripts, intron-retaining RNA is converted to its processed form *after*
+export is hard to answer from steady-state data. In a single snapshot, a
+processed cytoplasmic molecule may have been processed in the nucleus and
+exported, or processed after export.
 
-This vignette works through one small synthetic dataset:
+Time courses separate the two routes. After transcription is stopped (for
+example with flavopiridol, actinomycin D or DRB), the nuclear and
+cytoplasmic pools of unprocessed and processed RNA decay with different
+kinetics. If the cytoplasmic processed pool is fed only by the export of
+nuclear processed RNA, its trajectory is constrained by the nuclear one; an
+extra flux from cytoplasmic unprocessed to cytoplasmic processed RNA leaves a
+characteristic signature.
 
-- data formatting and validation;
-- fitting, testing, interpretation, multiple testing and exploratory ranking;
-- plotting, simulation and design diagnostics;
-- limitations.
+`postexportKinetics` models this with four states (nuclear and
+cytoplasmic, unprocessed and processed) and tests, for each event, whether
+a post-export conversion rate `sigma_c` improves the fit beyond a model
+without it. The method, its simulation benchmark and its application to
+real data are described in the article (Faretra et al., *Bioinformatics*
+2026, doi:[10.1093/bioinformatics/btag833][article]).
+
+[article]: https://doi.org/10.1093/bioinformatics/btag833
+
+## Experimental designs
+
+The method needs, for every event, the four states measured over time in
+destructive samples (each sample is a separate culture), with replicates:
+
+- **subcellular fractionation** into nuclear and cytoplasmic RNA;
+- a **time course after a transcriptional intervention** (shutoff or
+  partial shutoff at a known time `t_star`); continuous transcription is
+  supported but was anti-conservative in the benchmark;
+- a quantification that separates **unprocessed and processed** forms, for
+  example inclusion and skipping junction counts of a retained intron from
+  RNA-seq, or isoform-specific RT-qPCR;
+- at least two time points and, at several time points, at least two
+  replicates; the benchmark favoured more replicates and samples spanning
+  the decay.
+
+## Why Bioconductor
+
+The input is naturally an events-by-samples `SummarizedExperiment` with
+one assay per state. `fit_postexport_model()` and
+`test_postexport_conversion()` accept such an object and return it with
+the per-event results in `rowData()`, next to the event annotation; events
+are processed in parallel with `r BiocStyle::Biocpkg("BiocParallel")`. The
+upstream steps (alignment, splicing quantification, normalisation) use
+Bioconductor and other standard tools, described below.
+
+## This vignette
+
+- the model, data formats and validation, on a small synthetic dataset;
+- fitting, testing, interpretation, multiple testing and ranking;
+- plots, simulation and design diagnostics;
+- from a real experiment to the four states (upstream steps);
+- a real-data analysis of mouse embryonic stem cells, with the
+  nuclear-decay extension and a correction for nuclear contamination;
+- comparison with related packages, and limitations.
 
 # Installation
 
@@ -91,6 +140,17 @@ The rates are:
 - `tau` and `tau_s`: export of unprocessed and processed RNA;
 - `alpha` and `alpha_s`: cytoplasmic decay;
 - `sigma_c`: the **post-export conversion rate** from `C` to `C_s`.
+
+An optional extension, `postexport_control(nuclear_decay = TRUE)`, adds the
+decay of unprocessed nuclear RNA, for example by the nuclear exosome:
+
+```
+dN/dt   = R(t) - (sigma_n + tau + delta_n) N
+```
+
+`delta_n` is added to both models; `sigma_c` is still the only parameter
+constrained to zero in the null model. Without it, a nuclear loss of
+unprocessed RNA can only be explained by processing or export.
 
 Two nested models are compared:
 
@@ -274,15 +334,15 @@ every bootstrap replicate, and the p-value uses the add-one rule
 `(1 + #{T* >= T_obs}) / (B + 1)`. The alternative is one-sided,
 `sigma_c > 0`.
 
-Several events can be tested in one call. They are processed sequentially,
-and each event gets its own named seed:
+Several events can be tested in one call. They are processed in parallel
+with `BiocParallel::bplapply()`, and each event gets its own random-number
+stream; setting `RNGseed` in the `BPPARAM` makes the streams, and hence the
+p-values, reproducible independently of the number of workers:
 
 ```{r test}
-events <- unique(x$event)
-seeds <- setNames(seq_along(events), events)
 res <- test_postexport_conversion(
-    x, t_star = 332,
-    control = postexport_control(B = 499, seed = seeds))
+    x, t_star = 332, control = postexport_control(B = 499),
+    BPPARAM = BiocParallel::SerialParam(RNGseed = 1))
 res
 ```
 
@@ -291,8 +351,10 @@ for final scientific analysis. The smallest attainable p-value is
 `1 / (B + 1)`, here 0.002. The package default is `B = 1999`, and the
 manuscript's final real-data analyses used larger values.
 
-With an explicit seed, the caller's random-number state is restored
-afterwards. With `seed = NULL`, the global stream is used and consumed.
+The package never sets the random-number seed. For a single event, call
+`set.seed()` before `test_postexport_conversion()`. For several events, use
+`RNGseed` in `BPPARAM` as above, for example
+`BiocParallel::MulticoreParam(4, RNGseed = 1)`.
 
 # Interpreting the results
 
@@ -416,11 +478,11 @@ supports:
 ```{r simulate}
 p <- c(R = 100, tau = 0.03, tau_s = 0.015, sigma_c = 0.1, sigma_n = 0.1,
        alpha = 0.2, alpha_s = 0.08)
+set.seed(1)
 sim <- simulate_postexport_kinetics(
     p, times = c(90, 100, 110, 120, 130), onset_time = 0, t_star = 100,
     regime = "SHUTOFF", time_unit = "min", n_replicates = 3,
-    param_cv = 0.05, noise = list(platform = "rnaseq", level = "low"),
-    seed = 1)
+    param_cv = 0.05, noise = list(platform = "rnaseq", level = "low"))
 sim
 plot(sim)
 ```
@@ -454,6 +516,223 @@ check_operational_domain(regime = "NONE", n_time_points = 5, n_replicates = 5,
                          sampling_interval = 10, time_unit = "min")
 ```
 
+# From a real experiment to the four states
+
+The package starts from the four state-resolved abundances. Building them
+is the part of an analysis that needs the most decisions; this section
+summarises the steps used in the article and the main alternatives.
+
+## 1. Experimental design
+
+- Fractionate every sample into nuclear and cytoplasmic RNA. Keep a
+  whole-cell (total) aliquot if possible: it allows a mass-balance check of
+  the fraction scales (step 4).
+- Stop transcription at a known time `t_star` and sample destructively
+  before and after it, with replicates at every time point. The decay of
+  the unprocessed pools must be covered: for fast events this requires
+  early time points (minutes).
+- Add RNA spike-ins in proportion to cell number, and measure nuclear and
+  cytoplasmic purity markers in every sample (step 5).
+
+## 2. Alignment
+
+Align each library to the genome with a splice-aware aligner, for example
+STAR, HISAT2 or `r BiocStyle::Biocpkg("Rsubread")` (`align()` /
+`subjunc()`), keeping nuclear and cytoplasmic libraries separate.
+
+## 3. Unprocessed and processed forms
+
+For retained introns the processed form is the spliced transcript and the
+unprocessed form contains the intron:
+
+- **rMATS** (retained-intron events, `RI.MATS.JC.txt`) reports for every
+  event and sample the inclusion junction counts (`IJC`, reads over the
+  exon-intron junctions and inside the intron) and the skipping junction
+  counts (`SJC`, reads over the exon-exon junction). Inclusion is
+  *unprocessed* (`N`, `C`), skipping is *processed* (`N_s`, `C_s`). Divide
+  each count by its effective length (`IncFormLen`, `SkipFormLen`) so that
+  the two forms are on the same scale. This is what the article used.
+- **Intron retention tools** such as IRFinder or
+  `r BiocStyle::Biocpkg("SpliceWiz")` give intronic and spliced read depths
+  per intron and can be used in the same way.
+- Junction counts from `Rsubread::featureCounts(juncCounts = TRUE)` or
+  `GenomicAlignments::summarizeJunctions()` give the spliced form directly.
+- For targeted experiments, RT-qPCR or digital PCR with one assay inside
+  the intron (or across an exon-intron junction) and one across the
+  exon-exon junction gives the two forms.
+
+## 4. Normalisation
+
+Normalisation matters more here than in a differential-expression analysis,
+for two reasons.
+
+- **Over time.** After a transcriptional shutoff the total RNA content
+  changes, so library-size normalisation (used in the article) can distort
+  the decay curves. Spike-ins added per cell, or a set of stable reference
+  genes, give one normalisation factor per sample.
+- **Between compartments.** The export rates appear both as a loss from
+  the nucleus and as a gain in the cytoplasm (mass balance), so the
+  relative scale of the nuclear and cytoplasmic tables is *not* absorbed by
+  the rates: it changes the fit and the test. Express both fractions per
+  cell, for example by weighting each fraction by its share of cellular RNA
+  (estimated from the whole-cell aliquot or from spike-ins).
+
+Comparing the results under two normalisations is a useful robustness
+check.
+
+## 5. Fraction purity
+
+Cytoplasmic fractions always contain some nuclear RNA, often increasingly
+after the shutoff. Unprocessed nuclear RNA in the cytoplasmic fraction
+follows the nuclear kinetics and can be absorbed into `sigma_c`. Estimate
+the contamination with strictly nuclear markers (for example the
+chromatin-bound lncRNA *Kcnq1ot1*; nuclear-speckle RNAs such as *Malat1*
+give higher estimates) and subtract it with
+`correct_nuclear_contamination()`. Marker choice matters: running the test
+with and without the correction is recommended.
+
+## 6. Building the object
+
+With one matrix per state (events in rows, samples in columns, in the same
+order) and a sample table with `time` and `replicate`, the input is:
+
+```{r build-se, eval = FALSE}
+library(SummarizedExperiment)
+se <- SummarizedExperiment(
+    assays = list(N = nuc_inclusion, N_s = nuc_skipping,
+                  C = cyt_inclusion, C_s = cyt_skipping),
+    rowData = event_annotation,          # gene, coordinates, ...
+    colData = DataFrame(time = sample_time, replicate = sample_replicate))
+```
+
+A `RangedSummarizedExperiment` with the intron coordinates in `rowRanges()`
+works in the same way. The script that built the real dataset below, from
+the article's normalised rMATS table, is a complete example:
+`system.file("scripts", "make_mesc_gse256335.R",`
+`package = "postexportKinetics")`.
+
+# Real data: mouse embryonic stem cells
+
+`mesc_gse256335` holds 58 retained-intron events from mouse embryonic stem
+cells treated with flavopiridol at time 0 (GSE256335; Steinbrecht et al.
+2024, *Mol Syst Biol*): the 28 events at FDR < 0.10 in the article and 30
+matched negative controls, nuclear and cytosolic fractions, five time
+points and three replicates.
+
+```{r mesc-data}
+data(mesc_gse256335)
+mesc_gse256335
+table(SummarizedExperiment::rowData(mesc_gse256335)$role)
+```
+
+The `SummarizedExperiment` goes directly into the fitting and testing
+functions; `time_unit` (and, if needed, the assay and `colData` names) are
+passed on to `postexport_data_from_se()`. With the shutoff at the first
+sample (`t_star = 0`) the transcription rate is not estimable, which the
+package reports once per event; the inference is not affected.
+
+```{r mesc-fit}
+fits <- suppressWarnings(fit_postexport_model(
+    mesc_gse256335, t_star = 0, time_unit = "min",
+    BPPARAM = BiocParallel::SerialParam()))
+rd <- SummarizedExperiment::rowData(fits)
+tab <- as.data.frame(rd[, c("symbol", "role", "status", "sigma_c", "IR")])
+rownames(tab) <- NULL
+head(tab)
+```
+
+The results sit next to the annotation in `rowData()`, and the complete
+result objects in `metadata(fits)$postexport`. For results computed from a
+`postexport_data` object, `add_postexport_results()` adds them to any
+`SummarizedExperiment` with the event identifiers as rownames.
+
+We test eight events, four candidates and four controls. `B = 199` keeps the
+vignette fast; the article used `B = 19999` on the real data.
+
+```{r mesc-test}
+pick <- c("Nsd1", "Ppp1r36dn", "Mis18bp1", "Snhg15",
+          "Pkmyt1", "Nkiras2", "Ice1", "Med4")
+rd0 <- SummarizedExperiment::rowData(mesc_gse256335)
+ev <- rownames(mesc_gse256335)[match(pick, rd0$symbol)]
+bp <- BiocParallel::SerialParam(RNGseed = 20261206)
+run_test <- function(se, control) {
+    out <- suppressWarnings(test_postexport_conversion(
+        se, t_star = 0, control = control, events = ev, time_unit = "min",
+        BPPARAM = bp))
+    SummarizedExperiment::rowData(out)[ev, ]
+}
+base <- run_test(mesc_gse256335, postexport_control(B = 199))
+tab <- as.data.frame(base[, c("symbol", "role", "sigma_c", "IR", "p_value")])
+rownames(tab) <- NULL
+tab
+```
+
+## Nuclear decay
+
+The extension with `delta_n` lets unprocessed nuclear RNA decay in the
+nucleus. In the follow-up analysis of these data it improved the fit of
+most events, including those without a post-export signal. The comparison
+shows which signals depend on that assumption:
+
+```{r mesc-delta-n}
+dn <- run_test(mesc_gse256335, postexport_control(B = 199,
+                                                  nuclear_decay = TRUE))
+data.frame(symbol = dn$symbol, role = dn$role,
+           p_base = base$p_value, p_delta_n = dn$p_value,
+           sigma_c = signif(dn$sigma_c, 3),
+           delta_n = signif(dn$est_delta_n, 3))
+```
+
+## Nuclear contamination of the cytosolic fraction
+
+The dataset metadata give a contamination estimate from *Kcnq1ot1*, one
+value per time point, which rises after the shutoff:
+
+```{r mesc-kappa}
+kappa <- S4Vectors::metadata(mesc_gse256335)$kappa_kcnq1ot1
+kappa
+corrected <- correct_nuclear_contamination(mesc_gse256335, kappa)
+kk <- run_test(corrected, postexport_control(B = 199, nuclear_decay = TRUE))
+data.frame(symbol = kk$symbol, role = kk$role,
+           p_delta_n = dn$p_value, p_corrected = kk$p_value)
+```
+
+With this marker most signals remain. A marker of nuclear speckles, where
+detained introns reside, suggests a much larger contamination for some
+events, and these p-values are only as reliable as the contamination
+estimate. Experimental follow-up, with measured fraction purity, is needed
+before any event is interpreted biologically.
+
+The p-values of these eight events are not adjusted here: the candidates
+were selected as the most significant of about 2,000 tested events, and the
+controls were chosen as non-significant.
+
+# Comparison with related packages
+
+Several Bioconductor packages estimate RNA kinetic rates; they answer
+different questions.
+
+- `r BiocStyle::Biocpkg("INSPEcT")` estimates synthesis, processing and
+  degradation rates of each gene from premature (intronic) and mature
+  (exonic) RNA, with or without metabolic labelling (4sU), and tests
+  whether these rates vary between conditions or over time. It models the
+  cell as one compartment: processing and degradation are not split into
+  nuclear and cytoplasmic steps, and there is no export.
+- `r BiocStyle::Biocpkg("RNAdecay")` models the decay of RNA abundance
+  after transcriptional arrest, gene by gene, with constant or changing
+  decay rates, and compares decay rates between genotypes or conditions by
+  model selection. It describes one species per gene.
+- `postexportKinetics` uses four compartment- and processing-resolved
+  states and asks a specific structural question: whether a transition from
+  cytoplasmic unprocessed to cytoplasmic processed RNA is needed to explain
+  the data. Its output is a per-event bootstrap test and an effect size
+  (`sigma_c`), not a set of genome-wide rates.
+
+The packages are complementary: decay rates from `RNAdecay`, or processing
+and degradation rates from `INSPEcT`, can help to interpret events flagged
+by `postexportKinetics`, and an experiment designed for one (for example a
+fractionated shutoff time course) can be analysed with the others.
+
 # Limitations
 
 - **Phenomenological rate.** `sigma_c` is phenomenological. Statistical
@@ -475,16 +754,27 @@ check_operational_domain(regime = "NONE", n_time_points = 5, n_replicates = 5,
   anti-conservative in the manuscript benchmark.
 - **Exploratory ranking.** The composite score is a prioritisation aid, not
   a test.
+- **Fraction purity and normalisation.** The test assumes that the
+  cytoplasmic states are cytoplasmic and that nuclear and cytoplasmic
+  tables are on a common per-cell scale. Contamination and scale errors can
+  produce or hide a post-export signal (see the upstream steps).
 
 # Reproducibility and provenance
 
-The numerical core reproduces the frozen manuscript implementation:
+The numerical core was ported from the frozen manuscript implementation,
+and with the default settings it reproduces it: the package's regression
+tests compare it with fixtures generated from the
+frozen code:
 
 - tag `manuscript-revision-v1.0`, commit
   `65c3b7368fb7686bfde3dab857f98c393bb534c5`, in
   <https://github.com/bioinformatics-sannio/postexport-kinetics>;
 - archived at <https://doi.org/10.5281/zenodo.22944109>. This DOI identifies
   the frozen manuscript implementation, not this package, which has no DOI.
+
+The nuclear-decay extension (`nuclear_decay = TRUE`) is not part of the
+article; it is tested against the reference implementation used in the
+follow-up analysis of the mouse embryonic stem cell data.
 
 Results are bitwise reproducible only within a matched numerical
 environment. The bootstrap draws use `MASS::mvrnorm()`, whose output depends
@@ -493,7 +783,7 @@ different Monte-Carlo realisations of the same bootstrap distribution. The
 deterministic fit quantities agree to rounding level.
 
 Use `citation("postexportKinetics")` to cite the package and the
-manuscript.
+article.
 
 # Session information
 

@@ -10,13 +10,13 @@
 
 .FROZEN_CONTROL_DEFAULTS <- list(
     B = 1999L,
-    seed = NULL,
     lambda_time = 0.5,
     lambda_diag = 0.1,
     rel_floor = 1e-8,
     max_failure_rate = 0.05,
     scaling_A = TRUE,
-    truncate_nonnegative_boot = FALSE
+    truncate_nonnegative_boot = FALSE,
+    nuclear_decay = FALSE
 )
 
 
@@ -34,17 +34,6 @@
 #'   bootstrap p-value is `(1 + #{T* >= T_obs}) / (B_valid + 1)`, so `B`
 #'   determines its resolution and Monte-Carlo error; it does not change the
 #'   observed fit. Used by [test_postexport_conversion()] only.
-#' @param seed `NULL` (frozen default: the random-number generator is not
-#'   reset) or an integer seed passed to [set.seed()] immediately before the
-#'   observed fit, exactly as in the frozen implementation. For several events,
-#'   a named integer vector with one seed per event. A fixed seed reproduces
-#'   the bootstrap draws within a matched numerical environment; across
-#'   LAPACK/BLAS builds the draws can differ because the frozen bootstrap uses
-#'   [MASS::mvrnorm()]. The frozen implementation calls [set.seed()]; the
-#'   public API saves the caller's random-number state before and restores
-#'   it afterwards, so an explicit seed leaves the global state unchanged
-#'   (the result is not affected). With `seed = NULL` the global stream is
-#'   used and consumed, as in the frozen implementation.
 #' @param lambda_time Shrinkage of each time point's within-time covariance
 #'   towards the pooled covariance, in `[0, 1]`. Frozen default `0.5`.
 #'   Changing it changes the estimated covariance, the whitening and hence the
@@ -71,6 +60,21 @@
 #'   `FALSE`. Changing it changes the bootstrap null distribution, hence the
 #'   p-value, and therefore the analysis relative to the manuscript
 #'   procedure.
+#' @param nuclear_decay Logical; add a nuclear decay rate `delta_n >= 0` of
+#'   the unprocessed nuclear state, `dN/dt = R - (sigma_n + tau + delta_n) N`,
+#'   to both the null and the full model. Default `FALSE`, the manuscript
+#'   model. `delta_n` is an extra column of the interval-balance design
+#'   (eighth parameter); `sigma_c` remains the tested parameter. It absorbs
+#'   loss of unprocessed nuclear RNA (e.g. nuclear exosome decay of
+#'   intron-retaining transcripts) that the manuscript model would otherwise
+#'   attribute to export or splicing.
+#'
+#' @section Random numbers:
+#' The package never sets the random-number seed. For reproducible bootstrap
+#' draws call [set.seed()] before testing a single event, or set `RNGseed`
+#' in the `BPPARAM` passed to [test_postexport_conversion()] for several
+#' events. Draws use [MASS::mvrnorm()] and can differ across LAPACK/BLAS
+#' builds even under the same seed.
 #'
 #' @section Advanced options:
 #' `scaling_A` and `truncate_nonnegative_boot` exist in the frozen
@@ -86,30 +90,21 @@
 #' postexport_control()
 #' # A smaller B shortens computation but coarsens the p-value (minimum
 #' # 1 / (B + 1)); it is not recommended for final scientific analysis.
-#' postexport_control(B = 199, seed = 1)
+#' postexport_control(B = 199)
+#' # Model with nuclear decay of unprocessed RNA.
+#' postexport_control(nuclear_decay = TRUE)
 #'
 #' @export
-postexport_control <- function(B = 1999L, seed = NULL, lambda_time = 0.5,
+postexport_control <- function(B = 1999L, lambda_time = 0.5,
                                lambda_diag = 0.1, rel_floor = 1e-8,
                                max_failure_rate = 0.05, scaling_A = TRUE,
-                               truncate_nonnegative_boot = FALSE) {
+                               truncate_nonnegative_boot = FALSE,
+                               nuclear_decay = FALSE) {
     is_scalar_num <- function(v) {
         is.numeric(v) && length(v) == 1L && is.finite(v)
     }
     if (!is_scalar_num(B) || B < 1 || B != round(B)) {
         stop("'B' must be a single positive whole number.", call. = FALSE)
-    }
-    if (!is.null(seed)) {
-        if (!is.numeric(seed) || !length(seed) || any(!is.finite(seed)) ||
-            any(seed != round(seed))) {
-            stop("'seed' must be NULL or whole number(s).", call. = FALSE)
-        }
-        if (length(seed) > 1L &&
-            (is.null(names(seed)) || any(!nzchar(names(seed))) ||
-             anyDuplicated(names(seed)))) {
-            stop("Several seeds must be given as a named vector ",
-                 "(one seed per event, named by event).", call. = FALSE)
-        }
     }
     for (nm in c("lambda_time", "lambda_diag", "max_failure_rate")) {
         v <- get(nm)
@@ -121,17 +116,18 @@ postexport_control <- function(B = 1999L, seed = NULL, lambda_time = 0.5,
     if (!is_scalar_num(rel_floor) || rel_floor <= 0) {
         stop("'rel_floor' must be a single positive number.", call. = FALSE)
     }
-    for (nm in c("scaling_A", "truncate_nonnegative_boot")) {
+    for (nm in c("scaling_A", "truncate_nonnegative_boot", "nuclear_decay")) {
         v <- get(nm)
         if (!is.logical(v) || length(v) != 1L || is.na(v)) {
             stop(sprintf("'%s' must be TRUE or FALSE.", nm), call. = FALSE)
         }
     }
     structure(
-        list(B = as.integer(B), seed = seed, lambda_time = lambda_time,
+        list(B = as.integer(B), lambda_time = lambda_time,
              lambda_diag = lambda_diag, rel_floor = rel_floor,
              max_failure_rate = max_failure_rate, scaling_A = scaling_A,
-             truncate_nonnegative_boot = truncate_nonnegative_boot),
+             truncate_nonnegative_boot = truncate_nonnegative_boot,
+             nuclear_decay = nuclear_decay),
         class = "postexport_control"
     )
 }
@@ -160,4 +156,9 @@ print.postexport_control <- function(x, ...) {
                     if (k %in% diff) "  (frozen default differs)" else ""))
     }
     invisible(x)
+}
+
+# Optional outflows of the model (nested_test3 "sinks"), from the control.
+.control_sinks <- function(control) {
+    if (isTRUE(control$nuclear_decay)) "delta_n" else character(0)
 }

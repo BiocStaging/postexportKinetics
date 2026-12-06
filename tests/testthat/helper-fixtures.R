@@ -36,8 +36,17 @@ capture <- function(expr) {
 }
 
 # Run a fixture case through the package implementation of the same function.
+# Since 0.99.1 the package never calls set.seed(): a frozen `seed` argument
+# is applied here, by the caller, immediately before the call, which is where
+# the frozen implementation called set.seed().
 run_case <- function(case) {
-  capture(do.call(pkg_fun(case$input$fun), case$input$args))
+  args <- case$input$args
+  if ("seed" %in% names(args)) {
+    seed <- args$seed
+    args$seed <- NULL
+    if (!is.null(seed)) set.seed(seed)
+  }
+  capture(do.call(pkg_fun(case$input$fun), args))
 }
 
 # Compare a captured package result with the captured frozen result.

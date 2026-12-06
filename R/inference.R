@@ -4,9 +4,10 @@
 # Ported verbatim from postexport-kinetics@manuscript-revision-v1.0
 # (65c3b7368fb7686bfde3dab857f98c393bb534c5),
 # commons/nested_test2.r. The function body is unchanged except for the
-# mechanical edits listed below. Equivalence with the frozen source is
-# asserted by tests/testthat/test-verbatim-port.R and the orchestration
-# regression tests.
+# mechanical edits listed below.
+# Numerical equivalence with the frozen source is checked by the regression
+# tests against fixtures generated from the frozen tag. Since 0.99.1 these
+# files are maintained as regular package code.
 # =============================================================================
 
 
@@ -24,8 +25,9 @@
 #' Mechanical edits: `median()` -> `stats::median()`, `quantile()` ->
 #' `stats::quantile()`, `setNames()` -> `stats::setNames()`. The frozen
 #' arguments `lambda_var` (compatibility alias) and `verbose` (unused) are
-#' retained here for verbatim equivalence and are not exposed by the public
-#' API.
+#' retained and are not exposed by the public API. The frozen `seed`
+#' argument (which called [set.seed()]) was removed in 0.99.1: the caller
+#' sets the random-number state.
 #'
 #' Frozen source: `commons/nested_test2.r:1447-2166`.
 #' @keywords internal
@@ -38,8 +40,6 @@ test_sigma_nested <- function(
   t_star = NULL,
 
   B_n = 1999,
-
-  seed = NULL,
 
   # New covariance shrinkage parameters
   lambda_time = 0.5,
@@ -57,7 +57,11 @@ test_sigma_nested <- function(
 
   return_boot = FALSE,
 
-  verbose = FALSE
+  verbose = FALSE,
+
+  # Extended model (0.99.1, nested_test3.r): optional outflows shared by the
+  # null and the full model, e.g. "delta_n".
+  sinks = character(0)
 ) {
 
   # ---------------------------------------------------------------------------
@@ -83,11 +87,6 @@ test_sigma_nested <- function(
 
   B_n <-
     as.integer(B_n)
-
-  if (!is.null(seed)) {
-
-    set.seed(seed)
-  }
 
   # ===========================================================================
   # Observed system
@@ -115,7 +114,10 @@ test_sigma_nested <- function(
         lambda_diag,
 
       rel_floor =
-        rel_floor
+        rel_floor,
+
+      sinks =
+        sinks
     ),
 
     error = function(e) {
@@ -188,11 +190,14 @@ test_sigma_nested <- function(
     fit_obs$coef_full_scaled /
     built_obs$col_norms
 
+  param_names <-
+    .param_names(sinks)
+
   names(coef_full) <-
-    PARAM_NAMES
+    param_names
 
   null_names <-
-    PARAM_NAMES[-4L]
+    param_names[-4L]
 
   coef_null_short <-
     fit_obs$coef_null_scaled /
@@ -204,9 +209,9 @@ test_sigma_nested <- function(
   coef_null <- stats::setNames(
     rep(
       0,
-      length(PARAM_NAMES)
+      length(param_names)
     ),
-    PARAM_NAMES
+    param_names
   )
 
   coef_null[
@@ -246,7 +251,10 @@ test_sigma_nested <- function(
         coef_null,
 
       t_star =
-        t_star
+        t_star,
+
+      sinks =
+        sinks
     ),
 
     error = function(e) {
@@ -375,7 +383,10 @@ test_sigma_nested <- function(
           lambda_diag,
 
         rel_floor =
-          rel_floor
+          rel_floor,
+
+        sinks =
+          sinks
       ),
 
       error = function(e)

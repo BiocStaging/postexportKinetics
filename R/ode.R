@@ -4,8 +4,10 @@
 # Ported verbatim from postexport-kinetics@manuscript-revision-v1.0
 # (65c3b7368fb7686bfde3dab857f98c393bb534c5),
 # ode_model/ode.r. Function bodies are unchanged except for the mechanical
-# edits listed next to each function. Equivalence with the frozen source is
-# asserted by tests/testthat/test-verbatim-port.R.
+# edits listed next to each function.
+# Numerical equivalence with the frozen source is checked by the regression
+# tests against fixtures generated from the frozen tag. Since 0.99.1 these
+# files are maintained as regular package code.
 # =============================================================================
 
 
@@ -19,6 +21,10 @@
 #' @noRd
 rna_kinetics <- function(t, y, params) {
 
+  # Extended model (0.99.1): optional nuclear decay of unprocessed RNA.
+  delta_n <-
+    if (is.null(params[["delta_n"]])) 0 else params[["delta_n"]]
+
   with(
     as.list(c(y, params)),
     {
@@ -26,7 +32,8 @@ rna_kinetics <- function(t, y, params) {
       dN <-
         R -
         sigma_n * N -
-        tau * N
+        tau * N -
+        delta_n * N
 
       dN_s <-
         sigma_n * N -

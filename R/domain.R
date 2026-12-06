@@ -4,8 +4,9 @@
 #
 # Compares an experimental design with the configurations of the manuscript's
 # corrected factorial benchmark (internal table .pek_benchmark, built by
-# data-raw/benchmark_domain.R from the frozen tag). Diagnostic only: it never
-# blocks or alters inference and never states that a dataset is calibrated.
+# inst/scripts/benchmark_domain.R from the frozen tag). Diagnostic only: it
+# never blocks or alters inference and never states that a dataset is
+# calibrated.
 # =============================================================================
 
 .DOMAIN_REGIMES <- c("NONE", "SHUTOFF", "PSEUDO_SHUTOFF")

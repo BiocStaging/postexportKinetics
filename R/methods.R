@@ -97,7 +97,7 @@ print.postexport_test <- function(x, ...) {
 
 .coef_table <- function(x) {
     data.frame(
-        parameter = PARAM_NAMES,
+        parameter = names(x$estimates$coef_full),
         full = unname(x$estimates$coef_full),
         null = unname(x$estimates$coef_null),
         row.names = NULL
@@ -201,8 +201,7 @@ print.summary.postexport_fit <- function(x, ...) {
     cat("Control:", if (length(diff)) paste("non-default:", toString(diff))
         else "frozen manuscript defaults", "\n")
     if (is_test) {
-        cat("Reproducibility: seed =", .fmt(o$rng$seed), "; RNG kind:",
-            .fmt(o$rng$kind), "\n")
+        cat("Random numbers: RNG kind:", .fmt(o$rng$kind), "\n")
         cat("  ", o$rng$note, "\n", sep = "")
     }
     cat("Frozen reference:", o$provenance$frozen_tag,

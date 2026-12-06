@@ -4,8 +4,10 @@
 # Ported verbatim from postexport-kinetics@manuscript-revision-v1.0
 # (65c3b7368fb7686bfde3dab857f98c393bb534c5),
 # commons/nested_test2.r. Function bodies are unchanged except for the
-# mechanical edits listed next to each function. Equivalence with the frozen
-# source is asserted by tests/testthat/test-verbatim-port.R.
+# mechanical edits listed next to each function.
+# Numerical equivalence with the frozen source is checked by the regression
+# tests against fixtures generated from the frozen tag. Since 0.99.1 these
+# files are maintained as regular package code.
 # =============================================================================
 
 

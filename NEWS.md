@@ -1,3 +1,59 @@
+# postexportKinetics 0.99.1
+
+Changes in response to the Bioconductor review
+(Bioconductor/BiocContributions#215), and a model extension.
+
+## Model
+
+* New `postexport_control(nuclear_decay = TRUE)`: both the null and the full
+  model gain `delta_n`, the decay of unprocessed nuclear RNA
+  (`dN/dt = R - (sigma_n + tau + delta_n) N`). It is the eighth parameter;
+  `sigma_c` remains the tested parameter. The default (`FALSE`) is the model
+  of the article, whose results are unchanged. Regression-tested against the
+  reference implementation of the follow-up analysis (`nested_test3.r`) on
+  the 28 mESC events.
+* New `correct_nuclear_contamination()`: subtracts the nuclear contamination
+  of the cytoplasmic fraction (`C - kappa_t N`, `C_s - kappa_t N_s`) for
+  `postexport_data` and `SummarizedExperiment` input.
+
+## Interface
+
+* The package no longer calls `set.seed()`. The `seed` arguments of
+  `postexport_control()` and `simulate_postexport_kinetics()` are removed:
+  call `set.seed()` before a single-event test or a simulation.
+* `fit_postexport_model()` and `test_postexport_conversion()` gain `BPPARAM`
+  and process several events with `BiocParallel::bplapply()`; each event has
+  its own random-number stream, reproducible with `RNGseed`.
+* `fit_postexport_model()` and `test_postexport_conversion()` accept a
+  layout-A `SummarizedExperiment` and return it with the per-event results
+  in `rowData()` (tests: Benjamini-Hochberg `q_value` over the tested
+  events). New `add_postexport_results()` adds results computed from a
+  `postexport_data` object to a `SummarizedExperiment`.
+* `MASS`, `nnls` and `deSolve` are imported in the `NAMESPACE`;
+  `BiocParallel` and `S4Vectors` are new imports.
+
+## Data and documentation
+
+* New dataset `mesc_gse256335`: 58 retained-intron events (28 FDR < 0.10
+  candidates of the article and 30 matched negative controls) in mouse
+  embryonic stem cells after flavopiridol (GSE256335), as a
+  `SummarizedExperiment`; script in `inst/scripts/make_mesc_gse256335.R`.
+* The generation script of `R/sysdata.rda` is in
+  `inst/scripts/benchmark_domain.R`.
+* Vignette with `BiocStyle`; new sections on the biological question and
+  the experimental designs, the upstream steps from a real experiment to
+  the four states, a real-data analysis, and a comparison with `INSPEcT`
+  and `RNAdecay`.
+* The article is published: Faretra et al. (2026), *Bioinformatics*
+  42(12):btag833, doi:10.1093/bioinformatics/btag833.
+
+## Tests
+
+* The source-equality tests of the ported functions
+  (`test-verbatim-port.R`) are removed; the ported files are maintained as
+  regular package code. The numerical regression tests against the frozen
+  fixtures are unchanged and pass.
+
 # postexportKinetics 0.99.0
 
 Bioconductor submission development line. It is not a Bioconductor

@@ -4,8 +4,10 @@
 # Ported verbatim from postexport-kinetics@manuscript-revision-v1.0
 # (65c3b7368fb7686bfde3dab857f98c393bb534c5),
 # commons/nested_test2.r. Function bodies are unchanged except for the
-# mechanical edits listed next to each function. Equivalence with the frozen
-# source is asserted by tests/testthat/test-verbatim-port.R.
+# mechanical edits listed next to each function.
+# Numerical equivalence with the frozen source is checked by the regression
+# tests against fixtures generated from the frozen tag. Since 0.99.1 these
+# files are maintained as regular package code.
 # =============================================================================
 
 
@@ -21,7 +23,12 @@ kinetic_matrix <- function(
   theta
 ) {
 
-  matrix(
+  # Extended model (0.99.1, nested_test3.r): optional nuclear decay of
+  # unprocessed RNA on the N diagonal.
+  dn <-
+    if ("delta_n" %in% names(theta)) theta[["delta_n"]] else 0
+
+  K <- matrix(
     c(
       -(theta["sigma_n"] + theta["tau"]),
       0,
@@ -50,6 +57,12 @@ kinetic_matrix <- function(
       KINETIC_VARS
     )
   )
+
+  K[1, 1] <-
+    K[1, 1] -
+    dn
+
+  K
 }
 
 
@@ -142,7 +155,8 @@ predict_null_cn <- function(
   times,
   x0,
   theta0,
-  t_star = NULL
+  t_star = NULL,
+  sinks = character(0)
 ) {
 
   times <-
@@ -154,7 +168,7 @@ predict_null_cn <- function(
     as.numeric(theta0)
 
   names(theta0) <-
-    PARAM_NAMES
+    .param_names(sinks)
 
   theta0["sigma_c"] <- 0
 

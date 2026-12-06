@@ -4,8 +4,10 @@
 # Ported verbatim from postexport-kinetics@manuscript-revision-v1.0
 # (65c3b7368fb7686bfde3dab857f98c393bb534c5),
 # commons/nested_test2.r. Function bodies are unchanged except for the
-# mechanical edits listed next to each function. Equivalence with the frozen
-# source is asserted by tests/testthat/test-verbatim-port.R.
+# mechanical edits listed next to each function.
+# Numerical equivalence with the frozen source is checked by the regression
+# tests against fixtures generated from the frozen tag. Since 0.99.1 these
+# files are maintained as regular package code.
 # =============================================================================
 
 
@@ -25,7 +27,8 @@ build_Ab_fullcov <- function(
   t_star = NULL,
   lambda_time = 0.5,
   lambda_diag = 0.1,
-  rel_floor = 1e-8
+  rel_floor = 1e-8,
+  sinks = character(0)
 ) {
 
   S <- time_summary_cov_shrink(
@@ -216,8 +219,13 @@ build_Ab_fullcov <- function(
     A_Cs
   )
 
+  # Extended model (0.99.1, nested_test3.r): optional sink columns after
+  # the seven base parameters.
+  if ("delta_n" %in% sinks)
+    A <- cbind(A, c(-IN, zeros, zeros, zeros))
+
   colnames(A) <-
-    PARAM_NAMES
+    .param_names(sinks)
 
   b <- c(
     deltaN,

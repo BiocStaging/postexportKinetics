@@ -80,7 +80,8 @@
 #'     `param_cv = 0.05`, except `R`.}
 #'   \item{onset_time}{transcriptional onset (min).}
 #'   \item{t_star}{common intervention time (min).}
-#'   \item{simulation_seed}{seed passed to [simulate_postexport_kinetics()].}
+#'   \item{simulation_seed}{seed set with [set.seed()] before
+#'     [simulate_postexport_kinetics()].}
 #' }
 #'
 #' @source Simulated with [simulate_postexport_kinetics()]; see
@@ -92,3 +93,60 @@
 #' data(postexport_example_truth)
 #' postexport_example_truth[, c("event", "truth", "sigma_c")]
 "postexport_example_truth"
+
+#' Real example: retained-intron events in mouse embryonic stem cells
+#'
+#' Compartment-resolved time courses of 58 retained-intron events in mouse
+#' embryonic stem cells after transcriptional shutoff with flavopiridol
+#' (GEO GSE256335; Steinbrecht et al. 2024, *Mol Syst Biol*), as a layout-A
+#' `SummarizedExperiment` ready for [fit_postexport_model()] and
+#' [test_postexport_conversion()].
+#'
+#' @section Design:
+#' Flavopiridol at time 0 (`t_star = 0`); nuclear and cytosolic fractions at
+#' 0, 30, 60, 120 and 240 min, 3 destructive replicates per time point.
+#'
+#' @section Values:
+#' Normalised rMATS junction counts of the retained intron, as analysed in
+#' the article (library-size normalisation): inclusion counts give the
+#' unprocessed states (`N`, `C`), skipping counts the processed states
+#' (`N_s`, `C_s`).
+#'
+#' @section Events:
+#' Rows are events, named `gene:chr:strand:upstreamES:upstreamEE:
+#' downstreamES:downstreamEE` (rMATS coordinates). `rowData()` holds
+#' `symbol`, `gene_id`, `chr`, `strand`, `intron_start` and `intron_end`
+#' (1-based, inclusive), `role`, and the article's `p_article`, `q_article`
+#' and `sigma_c_article` for the candidates.
+#' \describe{
+#'   \item{`role = "candidate"`}{the 28 events at FDR < 0.10 in the article.
+#'     They were selected from about 2,000 tested events, so p-values
+#'     recomputed on this subset are not a genome-wide analysis.}
+#'   \item{`role = "control"`}{30 matched negative-control events (two per
+#'     candidate gene of an experimental validation panel), with p > 0.5 in
+#'     every analysis variant.}
+#' }
+#'
+#' @section Metadata:
+#' `metadata()` gives `time_unit`, `t_star`, the intervention, the
+#' normalisation and `kappa_kcnq1ot1`: the cytosol-to-nucleus ratio of the
+#' chromatin-bound lncRNA *Kcnq1ot1* at each time, an estimate of the nuclear
+#' contamination of the cytosolic fraction for
+#' [correct_nuclear_contamination()].
+#'
+#' @format A `SummarizedExperiment` with 58 rows (events), 15 columns
+#'   (samples), assays `N`, `N_s`, `C` and `C_s`, and `colData` columns
+#'   `time` (min) and `replicate`.
+#'
+#' @source Generation script: `system.file("scripts",
+#'   "make_mesc_gse256335.R", package = "postexportKinetics")`.
+#'   Faretra L, Napolitano F, Pancione M, Cerulo L (2026). Kinetic model
+#'   comparison identifies RNA trajectories consistent with postexport
+#'   processing. *Bioinformatics* 42(12):btag833.
+#'   \doi{10.1093/bioinformatics/btag833}.
+#'
+#' @examples
+#' data(mesc_gse256335)
+#' mesc_gse256335
+#' table(SummarizedExperiment::rowData(mesc_gse256335)$role)
+"mesc_gse256335"

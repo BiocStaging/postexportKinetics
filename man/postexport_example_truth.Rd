@@ -15,7 +15,8 @@ parameters, with rates per minute. Replicates vary these rates by
 \code{param_cv = 0.05}, except \code{R}.}
 \item{onset_time}{transcriptional onset (min).}
 \item{t_star}{common intervention time (min).}
-\item{simulation_seed}{seed passed to \code{\link[=simulate_postexport_kinetics]{simulate_postexport_kinetics()}}.}
+\item{simulation_seed}{seed set with \code{\link[=set.seed]{set.seed()}} before
+\code{\link[=simulate_postexport_kinetics]{simulate_postexport_kinetics()}}.}
 }
 }
 \source{

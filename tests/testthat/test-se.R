@@ -137,14 +137,65 @@ test_that("canonical and SE-derived inputs give identical results", {
     expect_identical(fit_postexport_model(x_se, t_star = 332),
                      fit_postexport_model(x_can, t_star = 332))
     ev <- c("alt_3", "null_1")
-    ctl <- postexport_control(B = 19, seed = c(alt_3 = 11L, null_1 = 12L))
-    set.seed(1)
+    ctl <- postexport_control(B = 19)
+    bp <- BiocParallel::SerialParam(RNGseed = 11L)
     r_se <- test_postexport_conversion(x_se, t_star = 332, control = ctl,
-                                       events = ev)
-    set.seed(1)
+                                       events = ev, BPPARAM = bp)
     r_can <- test_postexport_conversion(x_can, t_star = 332, control = ctl,
-                                        events = ev)
+                                        events = ev, BPPARAM = bp)
     expect_identical(r_se, r_can)
     for (e in ev) expect_identical(r_se$results[[e]]$raw,
                                    r_can$results[[e]]$raw)
+})
+
+test_that("SummarizedExperiment input returns results in rowData()", {
+    se <- example_se()
+    SummarizedExperiment::rowData(se)$gene <- paste0("g", seq_len(nrow(se)))
+    bp <- BiocParallel::SerialParam(RNGseed = 3L)
+    f <- fit_postexport_model(se, t_star = 332, time_unit = "min",
+                              BPPARAM = bp)
+    expect_s4_class(f, "SummarizedExperiment")
+    rd <- SummarizedExperiment::rowData(f)
+    ref <- as.data.frame(fit_postexport_model(canonical(), t_star = 332,
+                                              BPPARAM = bp))
+    expect_identical(rd$gene, paste0("g", seq_len(nrow(se))))
+    expect_identical(rd$sigma_c, ref$sigma_c[match(rownames(f), ref$event)])
+    expect_identical(rd$status, ref$status[match(rownames(f), ref$event)])
+    expect_true(all(paste0("est_", PARAM_NAMES) %in% colnames(rd)))
+    expect_s3_class(S4Vectors::metadata(f)$postexport, "postexport_fit_set")
+
+    ev <- c("alt_3", "null_1")
+    ctl <- postexport_control(B = 19)
+    t_se <- test_postexport_conversion(se, t_star = 332, control = ctl,
+                                       events = ev, time_unit = "min",
+                                       BPPARAM = bp)
+    t_df <- adjust_postexport_pvalues(test_postexport_conversion(
+        canonical(), t_star = 332, control = ctl, events = ev,
+        BPPARAM = bp))
+    rd <- SummarizedExperiment::rowData(t_se)
+    expect_identical(rd[ev, "p_value"], t_df$summary$p_value)
+    expect_identical(rd[ev, "q_value"], t_df$summary$q_value)
+    expect_true(all(is.na(rd[setdiff(rownames(se), ev), "p_value"])))
+})
+
+test_that("SummarizedExperiment output carries delta_n and checks inputs", {
+    se <- example_se()
+    f <- fit_postexport_model(se, t_star = 332, events = "alt_3",
+                              time_unit = "min",
+                              control = postexport_control(nuclear_decay = TRUE))
+    expect_true("est_delta_n" %in%
+                    colnames(SummarizedExperiment::rowData(f)))
+    expect_error(fit_postexport_model(se, t_star = 332, events = "nope",
+                                      time_unit = "min"), "not found")
+    expect_error(fit_postexport_model(se, time_unit = "min"),
+                 "must be supplied explicitly")
+    expect_error(fit_postexport_model(canonical(), t_star = 332,
+                                      time_unit = "min"),
+                 "only used with a SummarizedExperiment")
+    expect_error(add_postexport_results(canonical(), NULL),
+                 "must be a SummarizedExperiment")
+    SummarizedExperiment::rowData(se)$sigma_c <- 1
+    expect_warning(add_postexport_results(
+        se, fit_postexport_model(canonical(), t_star = 332, events = "alt_3")),
+        "Replacing rowData")
 })

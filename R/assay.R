@@ -6,8 +6,10 @@
 # commons/platforms.r and
 # synthetic_dataset/run_benchmark_main_corrected_onset_revision.R. Function
 # bodies are unchanged except for the mechanical
-# edits listed next to each function. Equivalence with the frozen source is
-# asserted by tests/testthat/test-verbatim-port.R.
+# edits listed next to each function.
+# Numerical equivalence with the frozen source is checked by the regression
+# tests against fixtures generated from the frozen tag. Since 0.99.1 these
+# files are maintained as regular package code.
 # =============================================================================
 
 

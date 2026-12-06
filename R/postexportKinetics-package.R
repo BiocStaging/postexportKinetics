@@ -17,15 +17,22 @@
 #' least-squares residual sums of squares; it is not a likelihood-ratio test.
 #'
 #' @section Provenance:
-#' The numerical core is ported verbatim from the frozen manuscript
-#' implementation (tag `manuscript-revision-v1.0`, commit
-#' `65c3b7368fb7686bfde3dab857f98c393bb534c5`) and is regression-tested
-#' against fixtures generated from that tag.
+#' The numerical core was ported from the frozen manuscript implementation
+#' (tag `manuscript-revision-v1.0`, commit
+#' `65c3b7368fb7686bfde3dab857f98c393bb534c5`) of the article (Faretra et
+#' al., *Bioinformatics* 2026, \doi{10.1093/bioinformatics/btag833}) and is
+#' regression-tested against fixtures generated from that tag. The optional
+#' nuclear-decay extension (`nuclear_decay = TRUE`) is regression-tested
+#' against the reference implementation of the follow-up analysis.
 #'
 #' @section Main functions:
 #' \itemize{
 #'   \item [postexport_data()] and [validate_postexport_data()]: validated
 #'     input data;
+#'   \item [correct_nuclear_contamination()]: subtraction of the nuclear
+#'     contamination of the cytoplasmic fraction;
+#'   \item [add_postexport_results()]: results in the `rowData()` of a
+#'     `SummarizedExperiment`;
 #'   \item [postexport_data_from_se()]: input from an already state-resolved
 #'     `SummarizedExperiment` (layout A: events by destructive samples, four
 #'     state assays);
@@ -49,16 +56,18 @@
 #' }
 #'
 #' @section Getting started:
-#' See the vignette, `vignette("postexportKinetics")`, and the synthetic
-#' example data [postexport_example].
+#' See the vignette, `vignette("postexportKinetics")`, the synthetic
+#' example data [postexport_example] and the real example [mesc_gse256335].
 #'
 #' @section Release status:
 #' The released version is 0.1.0, the first public GitHub release. Version
 #' 0.99.x is the Bioconductor submission development line; the package is
 #' not yet a Bioconductor release, and the interface may still evolve.
-#' Batch execution is
-#' sequential; parallel execution, rMATS conversion and comparator methods
-#' are not available.
+#' Several events are processed in parallel with \pkg{BiocParallel}; rMATS
+#' conversion and comparator methods are not available.
 #'
+#' @importFrom MASS mvrnorm rnegbin
+#' @importFrom nnls nnls
+#' @importFrom deSolve ode
 #' @keywords internal
 "_PACKAGE"

@@ -135,12 +135,13 @@ test_that("t_star outside the sampled window warns without blocking", {
                    "not estimable")
     expect_identical(f0$status, "ok")
     expect_length(f0$design$warnings, 1L)
+    set.seed(1)
     expect_warning(t0 <- test_postexport_conversion(
-        x, t_star = 0, control = postexport_control(B = 9, seed = 1)),
+        x, t_star = 0, control = postexport_control(B = 9)),
         "not estimable")
+    set.seed(1)
     expect_identical(t0$raw, test_sigma_nested(
-        .event_data(x, "e1"), t_star = 0, B_n = 9L, seed = 1,
-        return_boot = TRUE))
+        .event_data(x, "e1"), t_star = 0, B_n = 9L, return_boot = TRUE))
     # t_star at or after the last sample is the same fit as t_star = NULL.
     expect_warning(f_late <- fit_postexport_model(x, t_star = 60),
                    "continuous transcription")
@@ -154,7 +155,9 @@ test_that("control defaults are the frozen defaults", {
     ctl <- postexport_control()
     f <- formals(test_sigma_nested)
     expect_identical(ctl$B, as.integer(eval(f$B_n)))
-    expect_identical(ctl$seed, eval(f$seed))
+    expect_false("seed" %in% names(formals(test_sigma_nested)))
+    expect_false("seed" %in% names(formals(postexport_control)))
+    expect_false(ctl$nuclear_decay)
     expect_identical(ctl$lambda_time, eval(f$lambda_time))
     expect_identical(ctl$lambda_diag, eval(f$lambda_diag))
     expect_identical(ctl$rel_floor, eval(f$rel_floor))
@@ -172,7 +175,7 @@ test_that("control arguments are validated", {
     expect_error(postexport_control(lambda_time = 2), "\\[0, 1\\]")
     expect_error(postexport_control(max_failure_rate = -1), "\\[0, 1\\]")
     expect_error(postexport_control(rel_floor = 0), "positive")
-    expect_error(postexport_control(seed = c(1, 2)), "named vector")
+    expect_error(postexport_control(nuclear_decay = NA), "TRUE or FALSE")
     expect_error(postexport_control(scaling_A = NA), "TRUE or FALSE")
 })
 
@@ -189,7 +192,7 @@ test_that("t_star must be given explicitly and validly", {
 test_that("printed output uses cautious interpretation only", {
     x <- postexport_data(make_wide(), time_unit = "min")
     res <- quiet_tstar(test_postexport_conversion(
-        x, t_star = 0, control = postexport_control(B = 9, seed = 1)))
+        x, t_star = 0, control = postexport_control(B = 9)))
     out <- c(utils::capture.output(print(res)),
              utils::capture.output(print(summary(res))),
              utils::capture.output(print(quiet_tstar(
@@ -205,27 +208,7 @@ test_that("printed output uses cautious interpretation only", {
 })
 
 
-test_that("explicit seeds leave the caller's random-number state unchanged", {
-    x <- postexport_data(make_wide(), time_unit = "min")
-    d <- .event_data(x, "e1")
-    set.seed(99)
-    before <- .Random.seed
-    res <- test_postexport_conversion(
-        x, t_star = 20, control = postexport_control(B = 19, seed = 5))
-    expect_identical(.Random.seed, before)
-    # Numerical result identical to the frozen orchestrator.
-    expect_identical(res$raw, test_sigma_nested(d, t_star = 20, B_n = 19L,
-                                                seed = 5, return_boot = TRUE))
-    # No random-number state before the call: none is left behind.
-    rm(".Random.seed", envir = globalenv())
-    res2 <- test_postexport_conversion(
-        x, t_star = 20, control = postexport_control(B = 19, seed = 5))
-    expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
-    expect_identical(res2$raw, res$raw)
-    set.seed(1)
-})
-
-test_that("seed = NULL consumes the global stream exactly as frozen", {
+test_that("the global stream is used exactly as frozen; no seed is set", {
     x <- postexport_data(make_wide(), time_unit = "min")
     d <- .event_data(x, "e1")
     set.seed(7)
@@ -236,23 +219,28 @@ test_that("seed = NULL consumes the global stream exactly as frozen", {
     expect_false(identical(after_public, start))
     expect_identical(res$rng$random_seed_before, start)
     set.seed(7)
-    raw <- test_sigma_nested(d, t_star = 20, B_n = 19L, seed = NULL,
-                             return_boot = TRUE)
+    raw <- test_sigma_nested(d, t_star = 20, B_n = 19L, return_boot = TRUE)
     expect_identical(.Random.seed, after_public)
     expect_identical(res$raw, raw)
 })
 
-test_that("named per-event seeds restore the caller's state across events", {
+test_that("several events: per-event streams reproducible with RNGseed", {
+    skip_on_os("windows")
     w <- rbind(make_wide(event = "a"), make_wide(event = "b"))
     x <- postexport_data(w, time_unit = "min")
-    set.seed(123)
-    before <- .Random.seed
-    res <- test_postexport_conversion(
-        x, t_star = 20,
-        control = postexport_control(B = 9, seed = c(a = 1L, b = 2L)))
-    expect_identical(.Random.seed, before)
-    expect_identical(res$results$b$raw,
-                     test_sigma_nested(.event_data(x, "b"), t_star = 20,
-                                       B_n = 9L, seed = 2L,
-                                       return_boot = TRUE))
+    ctl <- postexport_control(B = 9)
+    r1 <- test_postexport_conversion(
+        x, t_star = 20, control = ctl,
+        BPPARAM = BiocParallel::SerialParam(RNGseed = 42))
+    r2 <- test_postexport_conversion(
+        x, t_star = 20, control = ctl,
+        BPPARAM = BiocParallel::MulticoreParam(2, RNGseed = 42))
+    expect_identical(r1$results$a$raw$T.boot, r2$results$a$raw$T.boot)
+    expect_identical(r1$results$b$raw$T.boot, r2$results$b$raw$T.boot)
+    expect_identical(r1$summary$p_value, r2$summary$p_value)
+    # Deterministic quantities equal the single-event results.
+    one <- test_postexport_conversion(x, t_star = 20, control = ctl,
+                                      events = "b")
+    expect_identical(r1$results$b$fit, one$fit)
+    expect_identical(r1$results$b$estimates, one$estimates)
 })

@@ -24,10 +24,13 @@ least-squares residual sums of squares; it is not a likelihood-ratio test.
 
 \section{Provenance}{
 
-The numerical core is ported verbatim from the frozen manuscript
-implementation (tag \code{manuscript-revision-v1.0}, commit
-\verb{65c3b7368fb7686bfde3dab857f98c393bb534c5}) and is regression-tested
-against fixtures generated from that tag.
+The numerical core was ported from the frozen manuscript implementation
+(tag \code{manuscript-revision-v1.0}, commit
+\verb{65c3b7368fb7686bfde3dab857f98c393bb534c5}) of the article (Faretra et
+al., \emph{Bioinformatics} 2026, \doi{10.1093/bioinformatics/btag833}) and is
+regression-tested against fixtures generated from that tag. The optional
+nuclear-decay extension (\code{nuclear_decay = TRUE}) is regression-tested
+against the reference implementation of the follow-up analysis.
 }
 
 \section{Main functions}{
@@ -35,6 +38,10 @@ against fixtures generated from that tag.
 \itemize{
 \item \code{\link[=postexport_data]{postexport_data()}} and \code{\link[=validate_postexport_data]{validate_postexport_data()}}: validated
 input data;
+\item \code{\link[=correct_nuclear_contamination]{correct_nuclear_contamination()}}: subtraction of the nuclear
+contamination of the cytoplasmic fraction;
+\item \code{\link[=add_postexport_results]{add_postexport_results()}}: results in the \code{rowData()} of a
+\code{SummarizedExperiment};
 \item \code{\link[=postexport_data_from_se]{postexport_data_from_se()}}: input from an already state-resolved
 \code{SummarizedExperiment} (layout A: events by destructive samples, four
 state assays);
@@ -60,8 +67,8 @@ checks; \code{as.data.frame()} methods for fit and test results.
 
 \section{Getting started}{
 
-See the vignette, \code{vignette("postexportKinetics")}, and the synthetic
-example data \link{postexport_example}.
+See the vignette, \code{vignette("postexportKinetics")}, the synthetic
+example data \link{postexport_example} and the real example \link{mesc_gse256335}.
 }
 
 \section{Release status}{
@@ -69,9 +76,8 @@ example data \link{postexport_example}.
 The released version is 0.1.0, the first public GitHub release. Version
 0.99.x is the Bioconductor submission development line; the package is
 not yet a Bioconductor release, and the interface may still evolve.
-Batch execution is
-sequential; parallel execution, rMATS conversion and comparator methods
-are not available.
+Several events are processed in parallel with \pkg{BiocParallel}; rMATS
+conversion and comparator methods are not available.
 }
 
 \seealso{

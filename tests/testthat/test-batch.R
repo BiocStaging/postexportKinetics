@@ -17,13 +17,9 @@ batch_data <- function() {
 }
 
 run_batch <- function(x = batch_data(), B = 99L) {
-    ev <- unique(x$event)
     test_postexport_conversion(
-        x, t_star = 300,
-        control = postexport_control(B = B,
-                                     seed = stats::setNames(rep(20260924L,
-                                                                length(ev)),
-                                                            ev)))
+        x, t_star = 300, control = postexport_control(B = B),
+        BPPARAM = BiocParallel::SerialParam(RNGseed = 20260924L))
 }
 
 res <- run_batch()
@@ -34,8 +30,9 @@ test_that("batch results equal single-event results and keep per-event objects",
     for (ev in names(res$results)) {
         single <- test_postexport_conversion(
             batch_data(), t_star = 300, events = ev,
-            control = postexport_control(B = 99, seed = 20260924L))
-        expect_identical(res$results[[ev]]$raw, single$raw)
+            control = postexport_control(B = 99))
+        expect_identical(res$results[[ev]]$fit, single$fit)
+        expect_identical(res$results[[ev]]$estimates, single$estimates)
     }
     expect_identical(res$results$boundary$inference$p_value, 1)
 })
@@ -53,13 +50,13 @@ test_that("an unexpected per-event error becomes an event status", {
                         event = "three_reps")),
         time_unit = "min")
     out <- test_postexport_conversion(
-        x2, t_star = 300,
-        control = postexport_control(B = 9, seed = c(alt = 1L, null = 2L,
-                                                     three_reps = 3L)))
+        x2, t_star = 300, control = postexport_control(B = 9),
+        BPPARAM = BiocParallel::SerialParam())
     expect_identical(out$summary$status, c("ok", "ok", "event_error"))
     expect_match(out$results$three_reps$error_message, "simulated failure")
     expect_true(is.na(out$summary$p_value[3]))
-    fits <- fit_postexport_model(x2, t_star = 300)
+    fits <- fit_postexport_model(x2, t_star = 300,
+                                 BPPARAM = BiocParallel::SerialParam())
     expect_identical(fits$summary$status, c("ok", "ok", "event_error"))
     # A single-event call is not wrapped: the error propagates as before.
     expect_error(fit_postexport_model(x2, t_star = 300, events = "three_reps"),

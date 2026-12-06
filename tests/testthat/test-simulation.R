@@ -43,7 +43,9 @@ test_that("assay-noise functions match the frozen functions", {
 test_that("the internal composition matches the frozen composition", {
     for (key in names(fx_gen$cases)) {
         case <- fx_gen$cases[[key]]
-        got <- capture(.simulate_composition(case$input$args))
+        a <- case$input$args
+        if (!is.null(a$seed)) set.seed(a$seed)
+        got <- capture(.simulate_composition(a))
         expect_regression(reset_rownames(got), reset_rownames(case$output),
                           TOL_T1, key, fx_gen$provenance, case)
     }
@@ -60,7 +62,7 @@ public_args <- function(a) {
              a$residual_fraction else NULL,
          n_replicates = a$n_replicates, param_cv = a$param_cv, noise = noise,
          y0 = a$y0, origin = min(a$grid), grid_step = 1,
-         horizon = max(a$grid), seed = a$seed)
+         horizon = max(a$grid))
 }
 
 strip_public <- function(sim) {
@@ -93,6 +95,7 @@ test_that("simulate_postexport_kinetics() reproduces the frozen simulator", {
             fx_gen$cases[[key]]
         prov <- if (key %in% names(fx_sim$cases)) fx_sim$provenance else
             fx_gen$provenance
+        if (!is.null(case$input$args$seed)) set.seed(case$input$args$seed)
         sim <- do.call(simulate_postexport_kinetics,
                        public_args(case$input$args))
         expect_s3_class(sim, "postexport_simulation")
@@ -107,7 +110,8 @@ base_p <- c(R = 100, tau = 0.03, tau_s = 0.015, sigma_c = 0.1, sigma_n = 0.1,
 shut_times <- c(95, 100, 110, 130, 160)
 
 sim_det <- function(onset, regime = "SHUTOFF", t_star = 100, rho = NULL,
-                    times = shut_times, ...) {
+                    times = shut_times, seed = NULL, ...) {
+    if (!is.null(seed)) set.seed(seed)
     simulate_postexport_kinetics(base_p, times = times, onset_time = onset,
                                  t_star = if (regime == "NONE") NULL else t_star,
                                  regime = regime, time_unit = "min",
@@ -142,7 +146,6 @@ test_that("no hidden time shift or random draw is made", {
     sim <- sim_det(-30)
     expect_identical(.Random.seed, before)
     expect_identical(sim$timing$onset_time, -30)
-    expect_true(is.null(sim$rng$seed))
 })
 
 test_that("residual transcription after t_star follows the frozen rule", {
@@ -155,10 +158,11 @@ test_that("parameter order is taken from names, never from position", {
     shuffled <- base_p[c("alpha_s", "R", "sigma_c", "tau", "alpha",
                          "sigma_n", "tau_s")]
     a <- sim_det(0, n_replicates = 3, param_cv = 0.05, seed = 3)
+    set.seed(3)
     b <- simulate_postexport_kinetics(
         shuffled, times = shut_times, onset_time = 0, t_star = 100,
         regime = "SHUTOFF", time_unit = "min", n_replicates = 3,
-        param_cv = 0.05, seed = 3)
+        param_cv = 0.05)
     expect_identical(a$latent, b$latent)
     expect_identical(names(b$params), PARAM_NAMES)
     expect_identical(b$params, base_p[PARAM_NAMES])
@@ -197,7 +201,7 @@ test_that("inputs are validated", {
     expect_error(call_sim(noise = list(platform = "microarray", level = "low")),
                  "'noise' must be")
     expect_error(call_sim(y0 = c(1, 2, 3, 4)), "'y0'")
-    expect_error(call_sim(seed = 1.5), "whole number")
+    expect_error(call_sim(seed = 1), "unused argument")
     expect_error(simulate_postexport_kinetics(base_p, times = shut_times,
                                               onset_time = 0, regime = "SHUTOFF",
                                               time_unit = "min"),
@@ -213,19 +217,16 @@ test_that("inputs are validated", {
     expect_identical(unsorted$sampled, call_sim()$sampled)
 })
 
-test_that("explicit seeds reproduce and leave the caller's state unchanged", {
-    set.seed(10)
-    before <- .Random.seed
+test_that("set.seed() before the call reproduces the draws", {
     a <- sim_det(0, n_replicates = 3, param_cv = 0.05, seed = 7,
                  noise = list(platform = "rnaseq", level = "medium"))
-    expect_identical(.Random.seed, before)
     b <- sim_det(0, n_replicates = 3, param_cv = 0.05, seed = 7,
                  noise = list(platform = "rnaseq", level = "medium"))
     expect_identical(a$observed, b$observed)
     expect_identical(a$replicate_parameters, b$replicate_parameters)
 })
 
-test_that("seed = NULL consumes the stream exactly like the frozen order", {
+test_that("the global stream is consumed exactly like the frozen order", {
     set.seed(10)
     s <- sim_det(0, n_replicates = 3, param_cv = 0.05,
                  noise = list(platform = "gaussian", level = "low"))
@@ -236,7 +237,7 @@ test_that("seed = NULL consumes the stream exactly like the frozen order", {
         params = base_p, regime = "SHUTOFF", times = shut_times,
         grid = seq(0, 160, by = 1), onset_time = 0, t_star = 100,
         residual_fraction = NULL, y0 = c(N = 0, N_s = 0, C = 0, C_s = 0),
-        n_replicates = 3L, param_cv = 0.05, seed = NULL,
+        n_replicates = 3L, param_cv = 0.05,
         noise_platform = "GAUSS", noise_level = "Low"))
     expect_identical(.Random.seed, after)
     expect_identical(s$observed$N, ref$observed$N)

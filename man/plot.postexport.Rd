@@ -90,11 +90,11 @@ simulations, not the calibration of a dataset.
 \examples{
 p <- c(R = 100, tau = 0.03, tau_s = 0.015, sigma_c = 0.1, sigma_n = 0.1,
        alpha = 0.2, alpha_s = 0.08)
+set.seed(1)
 sim <- simulate_postexport_kinetics(
     p, times = c(90, 100, 110, 130, 160), onset_time = 0, t_star = 100,
     regime = "SHUTOFF", time_unit = "min", n_replicates = 3,
-    param_cv = 0.05, noise = list(platform = "gaussian", level = "low"),
-    seed = 1)
+    param_cv = 0.05, noise = list(platform = "gaussian", level = "low"))
 plot(sim)
 
 data(postexport_example)

@@ -11,15 +11,19 @@ bibentry(
 )
 
 bibentry(
-    bibtype = "Unpublished",
-    header = "Please also cite the associated manuscript:",
+    bibtype = "Article",
+    header = "Please also cite the associated article:",
     title = paste("Kinetic model comparison identifies RNA trajectories",
-                  "consistent with post-export processing"),
+                  "consistent with postexport processing"),
     author = c(person("Luca", "Faretra"), person("Francesco", "Napolitano"),
                person("Massimo", "Pancione"), person("Luigi", "Cerulo")),
+    journal = "Bioinformatics",
     year = "2026",
-    note = paste("Revised manuscript submitted to Bioinformatics",
-                 "(BIOINF-2026-0699)")
+    volume = "42",
+    number = "12",
+    pages = "btag833",
+    doi = "10.1093/bioinformatics/btag833",
+    url = "https://doi.org/10.1093/bioinformatics/btag833"
 )
 
 bibentry(

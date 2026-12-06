@@ -46,8 +46,8 @@ keywords:
   - bootstrap inference
   - R package
 references:
-  - type: manuscript
-    title: "Kinetic model comparison identifies RNA trajectories consistent with post-export processing"
+  - type: article
+    title: "Kinetic model comparison identifies RNA trajectories consistent with postexport processing"
     authors:
       - family-names: "Faretra"
         given-names: "Luca"
@@ -58,7 +58,12 @@ references:
       - family-names: "Cerulo"
         given-names: "Luigi"
     year: 2026
-    notes: "Revised manuscript submitted to Bioinformatics (BIOINF-2026-0699)."
+    journal: "Bioinformatics"
+    volume: 42
+    issue: 12
+    start: "btag833"
+    doi: "10.1093/bioinformatics/btag833"
+    url: "https://doi.org/10.1093/bioinformatics/btag833"
   - type: software
     title: "Post-export RNA kinetics: reproducibility code for compartment-resolved kinetic inference"
     version: "manuscript-revision-v1.0"

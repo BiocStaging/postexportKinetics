@@ -7,7 +7,7 @@
 # tolerance expressions at 1945-2018) without the bootstrap.
 # test_postexport_conversion() calls the verbatim port test_sigma_nested()
 # and wraps its frozen result list; reported fit values come from that list.
-# Events are processed sequentially.
+# Several events are processed with BiocParallel::bplapply().
 # =============================================================================
 
 .FROZEN_REFERENCE <- list(
@@ -55,6 +55,22 @@
     if (is.null(events)) events <- all_events
     .check_event_names(events, all_events)
     events
+}
+
+.missing_t_star <- function() {
+    stop("'t_star' must be supplied explicitly: the intervention ",
+         "(transcriptional shutoff) time on the time axis of the data, ",
+         "or NULL for continuous transcription without intervention.",
+         call. = FALSE)
+}
+
+.no_dots <- function(...) {
+    if (...length()) {
+        stop("Additional arguments (...) are only used with a ",
+             "SummarizedExperiment input; see postexport_data_from_se().",
+             call. = FALSE)
+    }
+    invisible(TRUE)
 }
 
 .check_event_names <- function(events, all_events) {
@@ -109,7 +125,8 @@
             t_star = t_star,
             lambda_time = control$lambda_time,
             lambda_diag = control$lambda_diag,
-            rel_floor = control$rel_floor
+            rel_floor = control$rel_floor,
+            sinks = .control_sinks(control)
         ),
         error = function(e) e
     )
@@ -130,11 +147,12 @@
                     built = built))
     }
     coef_full <- fit$coef_full_scaled / built$col_norms
-    names(coef_full) <- PARAM_NAMES
-    null_names <- PARAM_NAMES[-4L]
+    pn <- .param_names(.control_sinks(control))
+    names(coef_full) <- pn
+    null_names <- pn[-4L]
     coef_null_short <- fit$coef_null_scaled / built$col_norms[-4L]
     names(coef_null_short) <- null_names
-    coef_null <- stats::setNames(rep(0, length(PARAM_NAMES)), PARAM_NAMES)
+    coef_null <- stats::setNames(rep(0, length(pn)), pn)
     coef_null[null_names] <- coef_null_short
     coef_null["sigma_c"] <- 0
     rss_scale <- max(1, abs(fit$RSS0), abs(fit$RSS1))
@@ -170,7 +188,10 @@
     out
 }
 
-.na_coef <- function() stats::setNames(rep(NA_real_, 7L), PARAM_NAMES)
+.na_coef <- function(control) {
+    pn <- .param_names(.control_sinks(control))
+    stats::setNames(rep(NA_real_, length(pn)), pn)
+}
 
 .new_fit <- function(event, obs, t_star, control, time_unit, d = NULL) {
     ok <- identical(obs$status, "ok")
@@ -182,7 +203,7 @@
         list(structurally_zero_columns = character(),
              condition_number_nonzero_columns = NA_real_)
     }
-    coef_full <- if (ok) obs$coef_full else .na_coef()
+    coef_full <- if (ok) obs$coef_full else .na_coef(control)
     structure(
         list(
             event = event,
@@ -191,7 +212,7 @@
             estimates = list(
                 sigma_c = unname(coef_full["sigma_c"]),
                 coef_full = coef_full,
-                coef_null = if (ok) obs$coef_null else .na_coef()
+                coef_null = if (ok) obs$coef_null else .na_coef(control)
             ),
             fit = list(
                 RSS_null = if (ok) obs$RSS0 else NA_real_,
@@ -287,6 +308,12 @@
 #' after whitening. The transcription input is active until `t_star` and
 #' zero afterwards (complete shutoff).
 #'
+#' With `postexport_control(nuclear_decay = TRUE)` both models gain a
+#' nuclear decay rate of unprocessed RNA, `delta_n >= 0`:
+#' \deqn{dN/dt = R - (\sigma_n + \tau + \delta_n) N.}
+#' `delta_n` is the eighth parameter, after `alpha_s`; `sigma_c` is still
+#' the only parameter constrained to zero in the null model.
+#'
 #' @section Interpretation:
 #' `sigma_c` is a phenomenological post-export conversion rate from `C` to
 #' `C_s`. A positive estimate does not identify a unique molecular mechanism
@@ -300,13 +327,21 @@
 #' The fit is on the boundary when `T <= 1e-10 * max(1, |RSS0|, |RSS1|)`
 #' (frozen rule); [test_postexport_conversion()] then reports `p = 1`.
 #'
-#' @param data A `postexport_data` object.
+#' @param data A `postexport_data` object, or a `SummarizedExperiment` in
+#'   layout A (see [postexport_data_from_se()]): then the results are
+#'   returned in its `rowData()` (see [add_postexport_results()]).
 #' @param t_star Intervention (transcriptional shutoff) time on the time axis
 #'   of `data`, or `NULL` for continuous transcription. Must be supplied
 #'   explicitly.
 #' @param control A [postexport_control()] object. Only the covariance and
 #'   fitting settings are used.
 #' @param events Optional character vector of events to fit; default all.
+#' @param BPPARAM A [BiocParallel::BiocParallelParam-class] object used to
+#'   process several events in parallel; default [BiocParallel::bpparam()].
+#'   Ignored for a single event.
+#' @param ... With a `SummarizedExperiment` `data`, arguments passed to
+#'   [postexport_data_from_se()]: `time_unit` (required), `assays`, `time`,
+#'   `replicate`. Not used otherwise.
 #'
 #' @return For one event, an object of class `postexport_fit` with elements
 #'   \describe{
@@ -332,10 +367,12 @@
 #'   }
 #'   For several events, a `postexport_fit_set`: a list with `summary` (one
 #'   row per event) and `results` (named list of `postexport_fit`). Events
-#'   are processed sequentially; an unexpected error while processing one
-#'   event is recorded as status `"event_error"` (with the message in
+#'   are processed with [BiocParallel::bplapply()]; an unexpected error
+#'   while processing one event is recorded as status `"event_error"` (with the message in
 #'   `error_message`) and the remaining events are processed. See also
 #'   [as.data.frame()][as.data.frame.postexport] for a tidy table.
+#'   For a `SummarizedExperiment` input, the same object with the results
+#'   in `rowData()` and the result object in `metadata()$postexport`.
 #'
 #' @seealso [test_postexport_conversion()], [postexport_data()],
 #'   [postexport_control()]
@@ -352,7 +389,15 @@
 #'
 #' @export
 fit_postexport_model <- function(data, t_star, control = postexport_control(),
-                                 events = NULL) {
+                                 events = NULL,
+                                 BPPARAM = BiocParallel::bpparam(), ...) {
+    if (inherits(data, "SummarizedExperiment")) {
+        if (missing(t_star)) t_star <- .missing_t_star()
+        return(.run_on_se(data, events, function(x) {
+            fit_postexport_model(x, t_star, control, events, BPPARAM)
+        }, adjust = FALSE, ...))
+    }
+    .no_dots(...)
     events <- .check_inputs(data, if (missing(t_star)) NULL else t_star,
                             missing(t_star), control, events)
     unit <- attr(data, "time_unit")
@@ -365,12 +410,12 @@ fit_postexport_model <- function(data, t_star, control = postexport_control(),
         r
     }
     if (length(events) == 1L) return(one(events))
-    res <- lapply(events, function(ev) {
+    res <- BiocParallel::bplapply(events, function(ev) {
         .event_or_error(one(ev), ev, function(msg) {
             .new_fit(ev, list(status = "event_error", error.message = msg),
                      t_star, control, unit, .event_data(data, ev))
         })
-    })
+    }, BPPARAM = BPPARAM)
     names(res) <- events
     .new_set(res, "postexport_fit_set", t_star, control, unit)
 }
@@ -420,20 +465,19 @@ fit_postexport_model <- function(data, t_star, control = postexport_control(),
 #' adjustment is applied: for several events, adjust the p-values
 #' explicitly, e.g. with [stats::p.adjust()].
 #'
-#' @section Reproducibility:
-#' With a fixed `seed`, the bootstrap draws are reproducible within a matched
-#' numerical environment (operating system, LAPACK/BLAS, R and package
-#' versions). Across LAPACK/BLAS builds the draws, and hence Monte-Carlo
-#' p-values, can differ even under the same seed, because the frozen
-#' bootstrap uses [MASS::mvrnorm()]. With an explicit seed, the frozen
-#' implementation calls [set.seed()] before the observed fit; the caller's
-#' random-number state is saved before and restored after each event, so the
-#' call does not alter it. With `seed = NULL`, the global random-number stream
-#' is used and consumed, as in the frozen implementation.
+#' @section Random numbers and parallel execution:
+#' The package never sets the random-number seed. For a single event the
+#' bootstrap uses the global random-number stream, so `set.seed()` before
+#' the call makes the draws reproducible; this is the manuscript procedure.
+#' Several events are processed with [BiocParallel::bplapply()]: each event
+#' gets its own random-number stream, which is reproducible, independently
+#' of the number of workers, when `RNGseed` is set in `BPPARAM` (see the
+#' *Random Numbers in BiocParallel* vignette). Draws use [MASS::mvrnorm()]
+#' and can differ across LAPACK/BLAS builds even under the same seed.
 #'
 #' @inheritParams fit_postexport_model
-#' @param control A [postexport_control()] object; `B` and `seed` control
-#'   the bootstrap.
+#' @param control A [postexport_control()] object; `B` sets the number of
+#'   bootstrap replicates and `nuclear_decay` the model.
 #'
 #' @return For one event, an object of class
 #'   `c("postexport_test", "postexport_fit")` with all elements of a
@@ -446,18 +490,22 @@ fit_postexport_model <- function(data, t_star, control = postexport_control(),
 #'     \item{`bootstrap_diagnostics`}{condition-number summaries and
 #'       rank-deficient fraction over bootstrap replicates.}
 #'     \item{`null_means`}{null mean trajectory used by the bootstrap.}
-#'     \item{`rng`}{seed, `RNGkind()` and, for `seed = NULL`, the
-#'       random-number state before the test.}
+#'     \item{`rng`}{`RNGkind()` and the random-number state before the
+#'       test.}
 #'     \item{`raw`}{the complete frozen result list.}
 #'   }
 #'   Frozen status codes: `"ok"`, `"observed_system_failed"`,
 #'   `"observed_fit_failed"`, `"null_trajectory_failed"`,
 #'   `"bootstrap_unstable"`. For several events, a `postexport_test_set`
-#'   with `summary` and `results`; events are processed sequentially and an
+#'   with `summary` and `results`; events are processed in parallel and an
 #'   unexpected per-event error is recorded as status `"event_error"`. Use
 #'   [adjust_postexport_pvalues()] for q-values,
 #'   [rank_postexport_candidates()] for exploratory ranking and
 #'   [as.data.frame()][as.data.frame.postexport] for a tidy table.
+#'   For a `SummarizedExperiment` input, the same object with the results
+#'   in `rowData()` and the result object in `metadata()$postexport`;
+#'   there the p-values are adjusted with [adjust_postexport_pvalues()]
+#'   (Benjamini-Hochberg over the tested events) to give `q_value`.
 #'
 #' @seealso [fit_postexport_model()], [postexport_control()]
 #'
@@ -470,8 +518,9 @@ fit_postexport_model <- function(data, t_star, control = postexport_control(),
 #' # B = 99 is used only to keep the example fast and is not recommended for
 #' # final scientific analysis: use the default B = 1999 or more (the
 #' # smallest attainable p-value is 1 / (B + 1)).
+#' set.seed(1)
 #' res <- test_postexport_conversion(
-#'     x, t_star = 332, control = postexport_control(B = 99, seed = 1)
+#'     x, t_star = 332, control = postexport_control(B = 99)
 #' )
 #' res
 #' summary(res)
@@ -479,71 +528,55 @@ fit_postexport_model <- function(data, t_star, control = postexport_control(),
 #' @export
 test_postexport_conversion <- function(data, t_star,
                                        control = postexport_control(),
-                                       events = NULL) {
+                                       events = NULL,
+                                       BPPARAM = BiocParallel::bpparam(),
+                                       ...) {
+    if (inherits(data, "SummarizedExperiment")) {
+        if (missing(t_star)) t_star <- .missing_t_star()
+        return(.run_on_se(data, events, function(x) {
+            test_postexport_conversion(x, t_star, control, events, BPPARAM)
+        }, adjust = TRUE, ...))
+    }
+    .no_dots(...)
     events <- .check_inputs(data, if (missing(t_star)) NULL else t_star,
                             missing(t_star), control, events)
-    seeds <- .event_seeds(control$seed, events)
     unit <- attr(data, "time_unit")
     design_warnings <- .t_star_warnings(data, events, t_star)
     one <- function(ev) {
         d <- .event_data(data, ev)
-        seed <- seeds[[ev]]
-        rng_before <- if (is.null(seed) &&
-                          exists(".Random.seed", envir = globalenv())) {
+        rng_before <- if (exists(".Random.seed", envir = globalenv())) {
             get(".Random.seed", envir = globalenv())
         } else {
             NULL
         }
-        raw <- .with_caller_rng(!is.null(seed), test_sigma_nested(
+        raw <- test_sigma_nested(
             tsampled_data = d,
             scaling_A = control$scaling_A,
             t_star = t_star,
             B_n = control$B,
-            seed = seed,
             lambda_time = control$lambda_time,
             lambda_diag = control$lambda_diag,
             rel_floor = control$rel_floor,
             truncate_nonnegative_boot = control$truncate_nonnegative_boot,
             max_failure_rate = control$max_failure_rate,
-            return_boot = TRUE
-        ))
+            return_boot = TRUE,
+            sinks = .control_sinks(control)
+        )
         obs <- .observed_fit(d, t_star, control)
-        r <- .new_test(ev, raw, obs, t_star, control, unit, seed, rng_before,
-                       d)
+        r <- .new_test(ev, raw, obs, t_star, control, unit, rng_before, d)
         r$design$warnings <- design_warnings[[ev]]
         r
     }
     if (length(events) == 1L) return(one(events))
-    res <- lapply(events, function(ev) {
+    res <- BiocParallel::bplapply(events, function(ev) {
         .event_or_error(one(ev), ev, function(msg) {
             fail <- list(status = "event_error", error.message = msg)
             .new_test(ev, c(list(p.value = NA_real_), fail), fail, t_star,
-                      control, unit, seeds[[ev]], NULL, .event_data(data, ev))
+                      control, unit, NULL, .event_data(data, ev))
         })
-    })
+    }, BPPARAM = BPPARAM)
     names(res) <- events
     .new_set(res, "postexport_test_set", t_star, control, unit)
-}
-
-# Public-API RNG hygiene (approved in review of PHASE2_REPORT.md): with an
-# explicit seed, the frozen orchestrator still calls set.seed(seed) exactly as
-# in the manuscript implementation, but the caller's random-number state is
-# saved before and restored afterwards, so the call leaves the global state
-# unchanged. The computed result is not affected. With seed = NULL the frozen
-# behaviour is kept: the global stream is consumed and not restored.
-.with_caller_rng <- function(restore, expr) {
-    if (!restore) return(expr)
-    genv <- globalenv()
-    had_seed <- exists(".Random.seed", envir = genv, inherits = FALSE)
-    saved <- if (had_seed) get(".Random.seed", envir = genv) else NULL
-    on.exit({
-        if (had_seed) {
-            assign(".Random.seed", saved, envir = genv)
-        } else if (exists(".Random.seed", envir = genv, inherits = FALSE)) {
-            rm(".Random.seed", envir = genv)
-        }
-    }, add = TRUE)
-    expr
 }
 
 # Multi-event runs: an unexpected R error while processing one event is
@@ -557,34 +590,13 @@ test_postexport_conversion <- function(data, t_star,
     })
 }
 
-.event_seeds <- function(seed, events) {
-    out <- stats::setNames(vector("list", length(events)), events)
-    if (is.null(seed)) return(out)
-    if (length(seed) == 1L && is.null(names(seed))) {
-        if (length(events) > 1L) {
-            stop("A single seed would give every event the same bootstrap ",
-                 "random-number stream. Supply one seed per event as a ",
-                 "named vector, or seed = NULL.", call. = FALSE)
-        }
-        out[[1L]] <- seed
-        return(out)
-    }
-    absent <- setdiff(events, names(seed))
-    if (length(absent)) {
-        stop(sprintf("No seed supplied for event(s): %s.",
-                     toString(utils::head(absent, 5L))), call. = FALSE)
-    }
-    for (ev in events) out[[ev]] <- unname(seed[[ev]])
-    out
-}
-
 .field <- function(raw, name, default) {
     v <- raw[[name]]
     if (is.null(v)) default else v
 }
 
-.new_test <- function(event, raw, obs, t_star, control, unit, seed,
-                      rng_before, d = NULL) {
+.new_test <- function(event, raw, obs, t_star, control, unit, rng_before,
+                      d = NULL) {
     base <- .new_fit(event, obs, t_star, control, unit, d)
     has_fit <- !is.null(raw$T.obs)
     coef_full <- .field(raw, "coef_full", base$estimates$coef_full)
@@ -641,17 +653,10 @@ test_postexport_conversion <- function(data, t_star,
     )
     base$null_means <- raw$null.means
     base$rng <- list(
-        seed = seed,
         kind = RNGkind(),
         random_seed_before = rng_before,
-        note = if (is.null(seed)) {
-            paste("seed = NULL: the global random-number stream was used and",
-                  "consumed (not reset, not restored)")
-        } else {
-            paste("set.seed(seed) was called before the observed fit (frozen",
-                  "behaviour); the caller's random-number state was restored",
-                  "afterwards")
-        }
+        note = paste("the random-number stream was used and advanced; the",
+                     "package never sets the seed")
     )
     base$raw <- raw
     class(base) <- c("postexport_test", "postexport_fit")

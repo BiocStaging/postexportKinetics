@@ -41,3 +41,17 @@ PARAM_NAMES <- c(
   "alpha",
   "alpha_s"
 )
+
+#' Optional outflows ("sinks") of the extended model
+#'
+#' `delta_n`: decay of unprocessed nuclear RNA, `dN -= delta_n N`. Added
+#' after the seven base parameters, shared by the null and the full model;
+#' `sigma_c` stays column 4. Source: `nested_test3.r` (2026-10-07), which
+#' with no sinks is identical to the frozen `nested_test2.r`.
+#' @keywords internal
+#' @noRd
+SINK_NAMES <- c("delta_n")
+
+.param_names <- function(sinks = character(0)) {
+  c(PARAM_NAMES, SINK_NAMES[SINK_NAMES %in% sinks])
+}

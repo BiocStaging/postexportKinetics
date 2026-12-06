@@ -12,8 +12,10 @@ time courses of nuclear and cytoplasmic, unprocessed and processed RNA. It
 tests whether an additional post-export conversion component improves the
 fit beyond a model without it.
 
-The numerical core is ported verbatim from the frozen implementation of the
-accompanying manuscript and is regression-tested against it (see
+The numerical core was ported from the frozen implementation of the
+accompanying article ([Faretra et al., *Bioinformatics*
+2026](https://doi.org/10.1093/bioinformatics/btag833)) and is
+regression-tested against it (see
 [Scientific reference](#scientific-reference)).
 
 ## Model
@@ -31,6 +33,10 @@ dN_s/dt = sigma_n N - tau_s N_s
 dC/dt   = tau N - (sigma_c + alpha) C
 dC_s/dt = tau_s N_s + sigma_c C - alpha_s C_s
 ```
+
+With `postexport_control(nuclear_decay = TRUE)` both models also include
+the decay of unprocessed nuclear RNA, `dN/dt = R(t) - (sigma_n + tau +
+delta_n) N` (since 0.99.1).
 
 Two nested models are compared:
 
@@ -76,10 +82,11 @@ remotes::install_github("bioinformatics-sannio/postexportKinetics",
 - **R version:** `R (>= 4.1.0)`. Continuous integration tests R 4.1 and
   the previous minor R release (oldrel-1) on Linux, and the current
   R release on Linux, macOS and Windows.
-- **Runtime dependencies:** `deSolve`, `ggplot2` (>= 3.4.0), `MASS`, `nnls`, `stats`,
+- **Runtime dependencies:** `BiocParallel`, `deSolve`, `ggplot2`
+  (>= 3.4.0), `MASS`, `nnls`, `S4Vectors`, `SummarizedExperiment`, `stats`,
   `utils`.
-- **Suggested:** `knitr` and `rmarkdown` for the vignette; `testthat` and
-  `expm` for tests.
+- **Suggested:** `BiocStyle`, `knitr` and `rmarkdown` for the vignette;
+  `testthat` and `expm` for tests.
 
 ## Quick start
 
@@ -99,8 +106,8 @@ one <- postexport_data(postexport_example[sel, ], time_unit = "min")
 fit <- fit_postexport_model(one, t_star = 332)
 summary(fit)
 
-res1 <- test_postexport_conversion(one, t_star = 332,
-                                   control = postexport_control(seed = 1))
+set.seed(1)
+res1 <- test_postexport_conversion(one, t_star = 332)
 res1
 ```
 
@@ -110,12 +117,11 @@ p-value is `1 / (B + 1)`.
 ### Batch testing, multiple testing and exploratory ranking
 
 ```r
-events <- unique(x$event)
 res <- test_postexport_conversion(
     x, t_star = 332,
     # B = 499 only for speed; not recommended for final analyses.
-    control = postexport_control(B = 499,
-                                 seed = setNames(seq_along(events), events)))
+    control = postexport_control(B = 499),
+    BPPARAM = BiocParallel::MulticoreParam(4, RNGseed = 1))
 
 adj <- adjust_postexport_pvalues(res)   # Benjamini-Hochberg over valid tests
 as.data.frame(adj)                      # tidy table, one row per event
@@ -123,9 +129,11 @@ as.data.frame(adj)                      # tidy table, one row per event
 rank_postexport_candidates(adj)         # exploratory prioritisation only
 ```
 
-- **Batch runs.** Events are processed sequentially, and each event needs
-  its own seed. An unexpected error in one event is recorded as status
-  `"event_error"`, and the remaining events continue.
+- **Batch runs.** Events are processed in parallel with `BiocParallel`;
+  `RNGseed` in `BPPARAM` makes the per-event random-number streams
+  reproducible. The package never sets the seed. An unexpected error in one
+  event is recorded as status `"event_error"`, and the remaining events
+  continue.
 - **Adjustment** is always an explicit step. Families can be defined with
   `groups`, for example one per dataset, as in the manuscript.
 - **Ranking.** The score, `sigma_c * IR * min(-log10(max(q, 1e-10)), 6)`,
@@ -143,16 +151,36 @@ plot(adj, type = "sigma_q")                  # descriptive set plot
 The fitted curves are display reconstructions. Inference uses the
 interval-balance machinery.
 
+### SummarizedExperiment input and output
+
+A layout-A `SummarizedExperiment` (events as rows, destructive samples as
+columns, assays `N`, `N_s`, `C`, `C_s`, `colData` columns `time` and
+`replicate`) can be passed directly; the results come back in its
+`rowData()`. The package ships a real example, 58 retained-intron events in
+mouse embryonic stem cells after flavopiridol (GSE256335):
+
+```r
+data(mesc_gse256335)
+fits <- fit_postexport_model(mesc_gse256335, t_star = 0, time_unit = "min",
+                             control = postexport_control(nuclear_decay = TRUE))
+SummarizedExperiment::rowData(fits)[, c("symbol", "sigma_c", "IR",
+                                        "est_delta_n")]
+
+# Nuclear contamination of the cytosolic fraction (Kcnq1ot1 estimate).
+kappa <- S4Vectors::metadata(mesc_gse256335)$kappa_kcnq1ot1
+corrected <- correct_nuclear_contamination(mesc_gse256335, kappa)
+```
+
 ### Simulation
 
 ```r
 p <- c(R = 100, tau = 0.03, tau_s = 0.015, sigma_c = 0.1, sigma_n = 0.1,
        alpha = 0.2, alpha_s = 0.08)
+set.seed(1)
 sim <- simulate_postexport_kinetics(
     p, times = c(90, 100, 110, 120, 130), onset_time = 0, t_star = 100,
     regime = "SHUTOFF", time_unit = "min", n_replicates = 3,
-    param_cv = 0.05, noise = list(platform = "rnaseq", level = "low"),
-    seed = 1)
+    param_cv = 0.05, noise = list(platform = "rnaseq", level = "low"))
 plot(sim)
 ```
 
@@ -199,11 +227,13 @@ separate repository:
 - `10.5281/zenodo.22944109` is only the DOI of the frozen manuscript
   implementation.
 
-The associated manuscript:
+The associated article, published open access (CC BY 4.0) in
+*Bioinformatics*:
 
-> Faretra L., Napolitano F., Pancione M., Cerulo L. (2026). *Kinetic model
-> comparison identifies RNA trajectories consistent with post-export
-> processing.* Revised manuscript submitted to *Bioinformatics*.
+> Faretra L., Napolitano F., Pancione M., Cerulo L. (2026). Kinetic model
+> comparison identifies RNA trajectories consistent with postexport
+> processing. *Bioinformatics*, 42(12), btag833.
+> [doi:10.1093/bioinformatics/btag833](https://doi.org/10.1093/bioinformatics/btag833)
 
 Maintainers can run the manuscript validation with
 `tools/validate_against_manuscript.R` (see `tools/frozen/README.md`).
@@ -219,5 +249,4 @@ Monte-Carlo realisations of the same bootstrap distribution.
 
 ## License
 
-MIT © 2026 Luca Faretra, Francesco Napolitano, Massimo Pancione, Luigi
-Cerulo.
+MIT © 2026 Luigi Cerulo.

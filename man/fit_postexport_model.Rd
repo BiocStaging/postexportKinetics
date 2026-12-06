@@ -8,11 +8,15 @@ fit_postexport_model(
   data,
   t_star,
   control = postexport_control(),
-  events = NULL
+  events = NULL,
+  BPPARAM = BiocParallel::bpparam(),
+  ...
 )
 }
 \arguments{
-\item{data}{A \code{postexport_data} object.}
+\item{data}{A \code{postexport_data} object, or a \code{SummarizedExperiment} in
+layout A (see \code{\link[=postexport_data_from_se]{postexport_data_from_se()}}): then the results are
+returned in its \code{rowData()} (see \code{\link[=add_postexport_results]{add_postexport_results()}}).}
 
 \item{t_star}{Intervention (transcriptional shutoff) time on the time axis
 of \code{data}, or \code{NULL} for continuous transcription. Must be supplied
@@ -22,6 +26,14 @@ explicitly.}
 fitting settings are used.}
 
 \item{events}{Optional character vector of events to fit; default all.}
+
+\item{BPPARAM}{A \link[BiocParallel:BiocParallelParam-class]{BiocParallel::BiocParallelParam} object used to
+process several events in parallel; default \code{\link[BiocParallel:bpparam]{BiocParallel::bpparam()}}.
+Ignored for a single event.}
+
+\item{...}{With a \code{SummarizedExperiment} \code{data}, arguments passed to
+\code{\link[=postexport_data_from_se]{postexport_data_from_se()}}: \code{time_unit} (required), \code{assays}, \code{time},
+\code{replicate}. Not used otherwise.}
 }
 \value{
 For one event, an object of class \code{postexport_fit} with elements
@@ -48,10 +60,12 @@ replicates per time point.}
 }
 For several events, a \code{postexport_fit_set}: a list with \code{summary} (one
 row per event) and \code{results} (named list of \code{postexport_fit}). Events
-are processed sequentially; an unexpected error while processing one
-event is recorded as status \code{"event_error"} (with the message in
+are processed with \code{\link[BiocParallel:bplapply]{BiocParallel::bplapply()}}; an unexpected error
+while processing one event is recorded as status \code{"event_error"} (with the message in
 \code{error_message}) and the remaining events are processed. See also
 \link[=as.data.frame.postexport]{as.data.frame()} for a tidy table.
+For a \code{SummarizedExperiment} input, the same object with the results
+in \code{rowData()} and the result object in \code{metadata()$postexport}.
 }
 \description{
 Fits, for each event, the full model (post-export conversion rate
@@ -75,6 +89,12 @@ eigenvalue floor as set by \code{\link[=postexport_control]{postexport_control()
 interval balances; both models are fitted by non-negative least squares
 after whitening. The transcription input is active until \code{t_star} and
 zero afterwards (complete shutoff).
+
+With \code{postexport_control(nuclear_decay = TRUE)} both models gain a
+nuclear decay rate of unprocessed RNA, \code{delta_n >= 0}:
+\deqn{dN/dt = R - (\sigma_n + \tau + \delta_n) N.}
+\code{delta_n} is the eighth parameter, after \code{alpha_s}; \code{sigma_c} is still
+the only parameter constrained to zero in the null model.
 }
 
 \section{Interpretation}{

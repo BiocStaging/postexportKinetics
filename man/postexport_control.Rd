@@ -6,13 +6,13 @@
 \usage{
 postexport_control(
   B = 1999L,
-  seed = NULL,
   lambda_time = 0.5,
   lambda_diag = 0.1,
   rel_floor = 1e-08,
   max_failure_rate = 0.05,
   scaling_A = TRUE,
-  truncate_nonnegative_boot = FALSE
+  truncate_nonnegative_boot = FALSE,
+  nuclear_decay = FALSE
 )
 }
 \arguments{
@@ -20,18 +20,6 @@ postexport_control(
 bootstrap p-value is \verb{(1 + #\{T* >= T_obs\}) / (B_valid + 1)}, so \code{B}
 determines its resolution and Monte-Carlo error; it does not change the
 observed fit. Used by \code{\link[=test_postexport_conversion]{test_postexport_conversion()}} only.}
-
-\item{seed}{\code{NULL} (frozen default: the random-number generator is not
-reset) or an integer seed passed to \code{\link[=set.seed]{set.seed()}} immediately before the
-observed fit, exactly as in the frozen implementation. For several events,
-a named integer vector with one seed per event. A fixed seed reproduces
-the bootstrap draws within a matched numerical environment; across
-LAPACK/BLAS builds the draws can differ because the frozen bootstrap uses
-\code{\link[MASS:mvrnorm]{MASS::mvrnorm()}}. The frozen implementation calls \code{\link[=set.seed]{set.seed()}}; the
-public API saves the caller's random-number state before and restores
-it afterwards, so an explicit seed leaves the global state unchanged
-(the result is not affected). With \code{seed = NULL} the global stream is
-used and consumed, as in the frozen implementation.}
 
 \item{lambda_time}{Shrinkage of each time point's within-time covariance
 towards the pooled covariance, in \verb{[0, 1]}. Frozen default \code{0.5}.
@@ -64,6 +52,15 @@ negative values of simulated bootstrap samples to zero. Frozen default
 \code{FALSE}. Changing it changes the bootstrap null distribution, hence the
 p-value, and therefore the analysis relative to the manuscript
 procedure.}
+
+\item{nuclear_decay}{Logical; add a nuclear decay rate \code{delta_n >= 0} of
+the unprocessed nuclear state, \verb{dN/dt = R - (sigma_n + tau + delta_n) N},
+to both the null and the full model. Default \code{FALSE}, the manuscript
+model. \code{delta_n} is an extra column of the interval-balance design
+(eighth parameter); \code{sigma_c} remains the tested parameter. It absorbs
+loss of unprocessed nuclear RNA (e.g. nuclear exosome decay of
+intron-retaining transcripts) that the manuscript model would otherwise
+attribute to export or splicing.}
 }
 \value{
 An object of class \code{postexport_control} (a named list).
@@ -77,6 +74,15 @@ experimental design and is therefore an explicit argument of
 \code{\link[=fit_postexport_model]{fit_postexport_model()}} and \code{\link[=test_postexport_conversion]{test_postexport_conversion()}}, not a control
 setting.
 }
+\section{Random numbers}{
+
+The package never sets the random-number seed. For reproducible bootstrap
+draws call \code{\link[=set.seed]{set.seed()}} before testing a single event, or set \code{RNGseed}
+in the \code{BPPARAM} passed to \code{\link[=test_postexport_conversion]{test_postexport_conversion()}} for several
+events. Draws use \code{\link[MASS:mvrnorm]{MASS::mvrnorm()}} and can differ across LAPACK/BLAS
+builds even under the same seed.
+}
+
 \section{Advanced options}{
 
 \code{scaling_A} and \code{truncate_nonnegative_boot} exist in the frozen
@@ -89,7 +95,9 @@ define the manuscript procedure; non-default values change the analysis.
 postexport_control()
 # A smaller B shortens computation but coarsens the p-value (minimum
 # 1 / (B + 1)); it is not recommended for final scientific analysis.
-postexport_control(B = 199, seed = 1)
+postexport_control(B = 199)
+# Model with nuclear decay of unprocessed RNA.
+postexport_control(nuclear_decay = TRUE)
 
 }
 \seealso{

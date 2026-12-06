@@ -8,20 +8,32 @@ test_postexport_conversion(
   data,
   t_star,
   control = postexport_control(),
-  events = NULL
+  events = NULL,
+  BPPARAM = BiocParallel::bpparam(),
+  ...
 )
 }
 \arguments{
-\item{data}{A \code{postexport_data} object.}
+\item{data}{A \code{postexport_data} object, or a \code{SummarizedExperiment} in
+layout A (see \code{\link[=postexport_data_from_se]{postexport_data_from_se()}}): then the results are
+returned in its \code{rowData()} (see \code{\link[=add_postexport_results]{add_postexport_results()}}).}
 
 \item{t_star}{Intervention (transcriptional shutoff) time on the time axis
 of \code{data}, or \code{NULL} for continuous transcription. Must be supplied
 explicitly.}
 
-\item{control}{A \code{\link[=postexport_control]{postexport_control()}} object; \code{B} and \code{seed} control
-the bootstrap.}
+\item{control}{A \code{\link[=postexport_control]{postexport_control()}} object; \code{B} sets the number of
+bootstrap replicates and \code{nuclear_decay} the model.}
 
 \item{events}{Optional character vector of events to fit; default all.}
+
+\item{BPPARAM}{A \link[BiocParallel:BiocParallelParam-class]{BiocParallel::BiocParallelParam} object used to
+process several events in parallel; default \code{\link[BiocParallel:bpparam]{BiocParallel::bpparam()}}.
+Ignored for a single event.}
+
+\item{...}{With a \code{SummarizedExperiment} \code{data}, arguments passed to
+\code{\link[=postexport_data_from_se]{postexport_data_from_se()}}: \code{time_unit} (required), \code{assays}, \code{time},
+\code{replicate}. Not used otherwise.}
 }
 \value{
 For one event, an object of class
@@ -35,18 +47,22 @@ the statistic, alternative and method.}
 \item{\code{bootstrap_diagnostics}}{condition-number summaries and
 rank-deficient fraction over bootstrap replicates.}
 \item{\code{null_means}}{null mean trajectory used by the bootstrap.}
-\item{\code{rng}}{seed, \code{RNGkind()} and, for \code{seed = NULL}, the
-random-number state before the test.}
+\item{\code{rng}}{\code{RNGkind()} and the random-number state before the
+test.}
 \item{\code{raw}}{the complete frozen result list.}
 }
 Frozen status codes: \code{"ok"}, \code{"observed_system_failed"},
 \code{"observed_fit_failed"}, \code{"null_trajectory_failed"},
 \code{"bootstrap_unstable"}. For several events, a \code{postexport_test_set}
-with \code{summary} and \code{results}; events are processed sequentially and an
+with \code{summary} and \code{results}; events are processed in parallel and an
 unexpected per-event error is recorded as status \code{"event_error"}. Use
 \code{\link[=adjust_postexport_pvalues]{adjust_postexport_pvalues()}} for q-values,
 \code{\link[=rank_postexport_candidates]{rank_postexport_candidates()}} for exploratory ranking and
 \link[=as.data.frame.postexport]{as.data.frame()} for a tidy table.
+For a \code{SummarizedExperiment} input, the same object with the results
+in \code{rowData()} and the result object in \code{metadata()$postexport};
+there the p-values are adjusted with \code{\link[=adjust_postexport_pvalues]{adjust_postexport_pvalues()}}
+(Benjamini-Hochberg over the tested events) to give \code{q_value}.
 }
 \description{
 Compares, for each event, the constrained null model (\code{sigma_c = 0}) with
@@ -95,17 +111,16 @@ adjustment is applied: for several events, adjust the p-values
 explicitly, e.g. with \code{\link[stats:p.adjust]{stats::p.adjust()}}.
 }
 
-\section{Reproducibility}{
+\section{Random numbers and parallel execution}{
 
-With a fixed \code{seed}, the bootstrap draws are reproducible within a matched
-numerical environment (operating system, LAPACK/BLAS, R and package
-versions). Across LAPACK/BLAS builds the draws, and hence Monte-Carlo
-p-values, can differ even under the same seed, because the frozen
-bootstrap uses \code{\link[MASS:mvrnorm]{MASS::mvrnorm()}}. With an explicit seed, the frozen
-implementation calls \code{\link[=set.seed]{set.seed()}} before the observed fit; the caller's
-random-number state is saved before and restored after each event, so the
-call does not alter it. With \code{seed = NULL}, the global random-number stream
-is used and consumed, as in the frozen implementation.
+The package never sets the random-number seed. For a single event the
+bootstrap uses the global random-number stream, so \code{set.seed()} before
+the call makes the draws reproducible; this is the manuscript procedure.
+Several events are processed with \code{\link[BiocParallel:bplapply]{BiocParallel::bplapply()}}: each event
+gets its own random-number stream, which is reproducible, independently
+of the number of workers, when \code{RNGseed} is set in \code{BPPARAM} (see the
+\emph{Random Numbers in BiocParallel} vignette). Draws use \code{\link[MASS:mvrnorm]{MASS::mvrnorm()}}
+and can differ across LAPACK/BLAS builds even under the same seed.
 }
 
 \examples{
@@ -117,8 +132,9 @@ x <- postexport_data(
 # B = 99 is used only to keep the example fast and is not recommended for
 # final scientific analysis: use the default B = 1999 or more (the
 # smallest attainable p-value is 1 / (B + 1)).
+set.seed(1)
 res <- test_postexport_conversion(
-    x, t_star = 332, control = postexport_control(B = 99, seed = 1)
+    x, t_star = 332, control = postexport_control(B = 99)
 )
 res
 summary(res)

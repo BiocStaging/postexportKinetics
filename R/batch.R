@@ -82,8 +82,8 @@
 #' # final scientific analysis: use the default B = 1999 or more.
 #' res <- test_postexport_conversion(
 #'     x, t_star = 332,
-#'     control = postexport_control(B = 49, seed = c(alt_1 = 1, alt_3 = 2,
-#'                                                   null_2 = 3)))
+#'     control = postexport_control(B = 49),
+#'     BPPARAM = BiocParallel::SerialParam(RNGseed = 1))
 #' res <- adjust_postexport_pvalues(res)
 #' res$summary[, c("event", "status", "p_value", "q_value")]
 #'
@@ -236,8 +236,8 @@ adjust_postexport_pvalues <- function(x, method = "BH", groups = NULL) {
 #' # final scientific analysis: use the default B = 1999 or more.
 #' res <- test_postexport_conversion(
 #'     x, t_star = 332,
-#'     control = postexport_control(B = 49, seed = c(alt_1 = 1, alt_3 = 2,
-#'                                                   null_2 = 3)))
+#'     control = postexport_control(B = 49),
+#'     BPPARAM = BiocParallel::SerialParam(RNGseed = 1))
 #' rank_postexport_candidates(adjust_postexport_pvalues(res))
 #'
 #' @export

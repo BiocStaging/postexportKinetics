@@ -92,11 +92,16 @@ generate_postexport_example <- function() {
         p <- draw_params(alternative)
         onset <- sample(-100:100, 1)
         sim_seed <- SEED + i
+        # Each simulation draws from its own seed; the master stream (SEED)
+        # used for the parameters and onsets is saved and restored around it.
+        master <- get(".Random.seed", envir = globalenv())
+        set.seed(sim_seed)
         sim <- postexportKinetics::simulate_postexport_kinetics(
             p, times = TIMES, onset_time = onset, t_star = T_STAR,
             regime = "SHUTOFF", time_unit = "min", n_replicates = N_REP,
             param_cv = 0.05, noise = NOISE, origin = 0, grid_step = 1,
-            horizon = 1000, seed = sim_seed, event = events[i])
+            horizon = 1000, event = events[i])
+        assign(".Random.seed", master, envir = globalenv())
         obs[[i]] <- sim$observed
         truth[[i]] <- data.frame(
             event = events[i],

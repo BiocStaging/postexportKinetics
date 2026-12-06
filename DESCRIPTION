@@ -1,12 +1,13 @@
 Package: postexportKinetics
 Title: Kinetic Model Comparison for Post-Export RNA Conversion
-Version: 0.99.0
+Version: 0.99.1
 Authors@R: c(
     person("Luca", "Faretra", role = "aut"),
     person("Francesco", "Napolitano", role = "aut"),
     person("Massimo", "Pancione", role = "aut"),
     person("Luigi", "Cerulo", email = "lcerulo@unisannio.it",
-           role = c("aut", "cre")))
+           role = c("aut", "cre"),
+           comment = c(ORCID = "0000-0001-8342-3487")))
 Description: Compartment-resolved four-state kinetic modelling of
     nuclear and cytoplasmic, unprocessed and processed RNA. Implements a
     constrained nested-model comparison between a null model without a
@@ -28,14 +29,17 @@ LazyData: false
 Depends:
     R (>= 4.1.0)
 Imports:
+    BiocParallel,
     deSolve,
     ggplot2 (>= 3.4.0),
     MASS,
     nnls,
+    S4Vectors,
     stats,
     SummarizedExperiment,
     utils
 Suggests:
+    BiocStyle,
     expm,
     knitr,
     rmarkdown,
